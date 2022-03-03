@@ -227,7 +227,7 @@ contains
     type(CS_t), intent(inout) :: CS
 
     ! HDF5 file handlers for the L1b file and the MET file
-    integer(hid_t) :: l1b_file_id, met_file_id, prior_file_id, output_file_id
+    integer(hid_t) :: l1b_file_id, met_file_id, prior_file_id, arp_file_id, output_file_id
     integer(hid_t) :: tmp_file_id
     ! Variable to hold group ID
     integer(hid_t) :: result_gid
@@ -285,6 +285,16 @@ contains
             // trim(CS%input%prior_filename%chars()))
        ! Store HDF file handler for more convenient access
        prior_file_id = CS%input%prior_file_id
+    end if
+
+    ! If an ARP file is supplied, open it up
+    if (CS%input%arp_filename /= "") then
+       call h5fopen_f(CS%input%arp_filename%chars(), &
+            H5F_ACC_RDONLY_F, CS%input%arp_file_id, hdferr)
+       call check_hdf_error(hdferr, fname, "Error opening ARP file: " &
+            // trim(CS%input%arp_filename%chars()))
+       ! Store HDF file handler for more convenient access
+       arp_file_id = CS%input%arp_file_id
     end if
 
     ! Store HDF file handler for more convenient access
@@ -356,10 +366,17 @@ contains
        call my_instrument%read_l1b_snr_coef(l1b_file_id, snr_coefs)
        ! Read the time strings
        call my_instrument%read_time_strings(l1b_file_id, frame_time_strings)
-       ! Read in the instrument ILS data
-       call my_instrument%read_ils_data(l1b_file_id, ils_delta_lambda, &
-            ils_relative_response)
 
+       ! Read in the instrument ILS data
+       ! If an ARP file is supplied, we need to prioritize that
+       if (CS%input%arp_filename /= "") then
+          call my_instrument%read_ils_data(arp_file_id, ils_delta_lambda, &
+               ils_relative_response)
+       else
+          ! Otherwise, just read from the L1B file..
+          call my_instrument%read_ils_data(l1b_file_id, ils_delta_lambda, &
+               ils_relative_response)
+       end if
        ! Read in bad sample list (if it exists)
        call h5lexists_f(l1b_file_id, "/InstrumentHeader/bad_sample_list", &
             bad_sample_exists, hdferr)
@@ -2934,7 +2951,7 @@ contains
                    if ((spike_list(i + l1b_wl_idx_min - 1, i_fp, i_fr) >= 5) .and. &
                         (spike_list(i + l1b_wl_idx_min - 1, i_fp, i_fr) /= -127)) then
                       ! For now .. use the maximally allowed radiance? Is that too low?
-                      noise_work(i) = 10.0d0 * MaxMS(band)
+                      noise_work(i) = huge(0.0d0) !10.0d0 * MaxMS(band)
                    end if
                 end do
              end if
@@ -2942,7 +2959,7 @@ contains
              if (allocated(bad_sample_list)) then
                 do i = 1, N_spec
                    if (bad_sample_list(i + l1b_wl_idx_min - 1, i_fp, band) /= 0) then
-                      noise_work(i) = 10.0d0 * MaxMS(band)
+                      noise_work(i) = huge(0.0d0) !10.0d0 * MaxMS(band)
                    end if
                 end do
              end if

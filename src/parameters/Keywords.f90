@@ -98,6 +98,8 @@ contains
     valid_options(4,3) = "preload_spectra"
     ! L2 Prior file (L2CPr type format)
     valid_options(4,4) = "prior_file"
+    ! ARP file
+    valid_options(4,5) = "arp_file"
 
     ! Output file options
     valid_sections(5)  = "output"

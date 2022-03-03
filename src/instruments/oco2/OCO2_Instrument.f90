@@ -688,22 +688,68 @@ contains
   !> @param l1b_file_id HDF File ID of the L1B file
   !> @param ils_delta_lambda ILS delta lambda array
   !> @param ils_relative_response ILS relative response array
-  subroutine read_ils_data(l1b_file_id, ils_delta_lambda, ils_relative_response)
+  subroutine read_ils_data(file_id, ils_delta_lambda, ils_relative_response)
 
     implicit none
 
-    integer(hid_t), intent(in) :: l1b_file_id
+    integer(hid_t), intent(in) :: file_id
     real, allocatable, intent(inout) :: ils_delta_lambda(:,:,:,:)
     real, allocatable, intent(inout) :: ils_relative_response(:,:,:,:)
 
+    real, allocatable :: ils_delta_lambda_5d(:,:,:,:,:)
+    real, allocatable :: ils_relative_response_5d(:,:,:,:,:)
+
     character(len=*), parameter :: fname = "read_ils_data(oco2)"
     integer(hsize_t), dimension(:), allocatable :: dset_dims
+    integer :: hdferr
+    logical :: is_L1B
 
-    call read_SP_hdf_dataset(l1b_file_id, "InstrumentHeader/ils_delta_lambda", &
-         ils_delta_lambda, dset_dims)
+    ! Depending on whether this is an ARP or an L1B-type file, the
+    ! path to the table is slightly different
+    call h5lexists_f(file_id, "/InstrumentHeader", is_L1B, hdferr)
 
-    call read_SP_hdf_dataset(l1b_file_id, "InstrumentHeader/ils_relative_response", &
-         ils_relative_response, dset_dims)
+    if (is_L1B) then
+
+       call read_SP_hdf_dataset(file_id, "InstrumentHeader/ils_delta_lambda", &
+            ils_delta_lambda, dset_dims)
+       call read_SP_hdf_dataset(file_id, "InstrumentHeader/ils_relative_response", &
+            ils_relative_response, dset_dims)
+
+    else
+
+       ! If we use simulation-type ARPs, there's a chance that the tables
+       ! are 5-dimenisional (band, footprint, polarization, wavelength, delta_wavelength)
+       ! so there needs to be an intermediate step were we drop the polarization
+       ! component.
+
+       call get_HDF5_dset_dims(file_id, "SpectralConversion/ils_delta_lambda", &
+            dset_dims)
+
+       if (size(dset_dims) == 5) then
+
+          deallocate(dset_dims)
+          ! Uh-oh, drop polarization dimension
+          call read_SP_hdf_dataset(file_id, "SpectralConversion/ils_delta_lambda", &
+               ils_delta_lambda_5d, dset_dims)
+          call read_SP_hdf_dataset(file_id, "SpectralConversion/ils_relative_response", &
+               ils_relative_response_5d, dset_dims)
+
+          allocate(ils_delta_lambda(dset_dims(1), dset_dims(2), dset_dims(4), dset_dims(5)))
+          ils_delta_lambda(:,:,:,:) = ils_delta_lambda_5d(:,:,1,:,:)
+
+          allocate(ils_relative_response(dset_dims(1), dset_dims(2), dset_dims(4), dset_dims(5)))
+          ils_relative_response(:,:,:,:) = ils_relative_response_5d(:,:,1,:,:)
+
+       else
+
+          deallocate(dset_dims)
+          call read_SP_hdf_dataset(file_id, "SpectralConversion/ils_delta_lambda", &
+               ils_delta_lambda, dset_dims)
+          call read_SP_hdf_dataset(file_id, "SpectralConversion/ils_relative_response", &
+               ils_relative_response, dset_dims)
+
+       end if
+    end if
 
   end subroutine read_ils_data
 

@@ -241,12 +241,16 @@ module control_mod
      type(string) :: met_filename
      !> Path to Prior file
      type(string) :: prior_filename
+     !> ARP HDF file ID
+     type(string) :: arp_filename
      !> L1B HDF file ID
      integer(hid_t) :: l1b_file_id
      !> MET HDF file ID
      integer(hid_t) :: met_file_id
      !> Prior HDF file ID
      integer(hid_t) :: prior_file_id
+     !> ARP HDF file ID
+     integer(hid_t) :: arp_file_id
      !> Name of the instrument
      type(string) :: instrument_name
      !> Whether to preload spectra or not
@@ -601,6 +605,12 @@ contains
     call fini_extract(fini, 'input', 'prior_file', .false., fini_char)
     fini_string = fini_char
     CS%input%prior_filename = trim(fini_char)
+
+
+    ! ARP file input is optional for now
+    call fini_extract(fini, 'input', 'arp_file', .false., fini_char)
+    fini_string = fini_char
+    CS%input%arp_filename = trim(fini_char)
 
     ! ----------------------------------------------------------------------
 

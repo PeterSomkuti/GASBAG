@@ -392,7 +392,12 @@ contains
 
           if (need_psurf_jac .and. (l == N_active_levels)) then
 
-             this_p_pert = GK_abscissae_f_pert(k)
+             !this_p_pert = GK_abscissae_f_pert(k)
+             if (log_scaling) then
+                this_p_pert = log(p_lower_pert) + k * (log(p_higher) - log(p_lower_pert)) / N_sub
+             else
+                this_p_pert = p_lower_pert + k * (p_higher - p_lower_pert) / N_sub
+             end if
 
              if (log_scaling) then
                 this_p_fac_pert = (this_p_pert - log(p_higher)) / (log(p_lower_pert) - log(p_higher))
@@ -438,14 +443,14 @@ contains
                 !     * this_CS_value(1:N_wl) * this_VMR_pert
                 gas_tmp(1:N_wl) = C_tmp * this_CS_value(1:N_wl) * this_VMR_pert &
                      * ( &
-                     exp(log(p_lower) + k * (log(p_higher) - log(p_lower)) / N_sub) &
-                     - exp(log(p_lower) + (k + 1) * (log(p_higher) - log(p_lower)) / N_sub) &
+                     exp(log(p_lower_pert) + k * (log(p_higher) - log(p_lower_pert)) / N_sub) &
+                     - exp(log(p_lower_pert) + (k + 1) * (log(p_higher) - log(p_lower_pert)) / N_sub) &
                      )
              else
                 !gas_tmp(1:N_wl) = GK_weights_f_pert(k) * C_tmp &
                 !     * this_CS_value(1:N_wl) * this_VMR_pert
                 gas_tmp(1:N_wl) = C_tmp * this_CS_value(1:N_wl) * this_VMR_pert &
-                     * abs((p_higher - p_lower) / N_sub)
+                     * abs((p_higher - p_lower_pert) / N_sub)
 
              end if
 

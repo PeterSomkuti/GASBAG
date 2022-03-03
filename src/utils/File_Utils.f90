@@ -35,6 +35,7 @@ module file_utils_mod
   interface read_SP_hdf_dataset
      module procedure read_2D_SP_hdf_dataset
      module procedure read_4D_SP_hdf_dataset
+     module procedure read_5D_SP_hdf_dataset
   end interface read_SP_hdf_dataset
 
   !> Interface for writing integer arrays into an HDF file
@@ -299,6 +300,50 @@ contains
     call check_hdf_error(hdferr, fname, "Error. Could not read " // trim(dset_name))
 
   end subroutine read_5D_DP_hdf_dataset
+
+    subroutine read_5D_SP_hdf_dataset(file_id, dset_name, array, dset_dims)
+
+    integer(hid_t), intent(in) :: file_id
+    character(len=*), intent(in) :: dset_name
+    real, allocatable, intent(inout) :: array(:,:,:,:,:)
+    integer(hsize_t), allocatable, intent(inout) :: dset_dims(:)
+
+    integer :: i
+    integer :: hdferr
+    integer(hid_t) :: dset_id
+    character(len=999) :: tmp_str
+    character(len=*), parameter :: fname = "read_5D_SP_dataset"
+
+    if (allocated(array)) deallocate(array)
+
+    call get_HDF5_dset_dims(file_id, trim(dset_name), dset_dims)
+
+    if (size(dset_dims) /= 5) then
+       write(tmp_str, '(A, G0.1)') "Error reading " // trim(dset_name) &
+            // ". Expected 5 dimensions, but got: ", size(dset_dims)
+       call logger%fatal(fname, trim(tmp_str))
+       stop 1
+    end if
+
+    allocate(array(dset_dims(1), dset_dims(2), dset_dims(3), dset_dims(4), dset_dims(5)))
+
+    hdferr = -1
+    i = 1
+    do while ((hdferr < 0) .and. (i <= MAX_HDF_ATTEMPTS))
+       call h5dopen_f(file_id, trim(dset_name), dset_id, hdferr)
+       i = i + 1
+       if (hdferr < 0) then
+          call sleep(3)
+       else
+          exit
+       end if
+    end do
+
+    call check_hdf_error(hdferr, fname, "Error. Could not open " // trim(dset_name))
+    call h5dread_f(dset_id, H5T_NATIVE_REAL, array, dset_dims, hdferr)
+    call check_hdf_error(hdferr, fname, "Error. Could not read " // trim(dset_name))
+
+  end subroutine read_5D_SP_hdf_dataset
 
 
   subroutine read_4D_SP_hdf_dataset(file_id, dset_name, array, dset_dims)

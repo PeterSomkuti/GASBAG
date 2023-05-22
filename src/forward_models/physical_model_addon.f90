@@ -1085,7 +1085,7 @@ contains
        ! ZLO name
        do j=1, SV%num_zlo
           if (SV%idx_zlo(j) == i) then
-             write(tmp_str, '(A)') "zero_level_offset"
+             write(tmp_str, '(A,G0.1)') "zlo_order_", j-1
              results%sv_names(i) = trim(tmp_str)
           end if
        end do

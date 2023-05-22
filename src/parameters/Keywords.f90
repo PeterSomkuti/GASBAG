@@ -233,6 +233,8 @@ contains
        valid_options(this_idx,52) = "min_iterations"
        ! Read-in of external pressure and altitude grids
        valid_options(this_idx,53) = "external_altitude_pressure"
+       ! ZLO polynomial order
+       valid_options(this_idx,54) = "zlo_order"
 
     end do
 

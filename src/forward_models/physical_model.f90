@@ -1157,8 +1157,10 @@ contains
     ! ----------------
     ! Per-iteration SIF radiance
     double precision :: this_sif_radiance
-    ! ZLO - same as SIF essentially
-    double precision :: this_zlo_radiance
+
+    ! ZLO - this is now a polynomial, and thus
+    ! possibly wavelength dependent
+    double precision, allocatable :: this_zlo_radiance(:)
 
     ! Temperature
     double precision :: this_temp_offset
@@ -1600,6 +1602,9 @@ contains
     allocate(radiance_calc_work_hi_stokes(N_spec_hi, n_stokes))
     allocate(radiance_tmp_hi_nosif_nozlo(N_spec_hi, n_stokes))
 
+    ! Allocate ZLO radiance
+    allocate(this_zlo_radiance(N_spec_hi))
+
     ! Output-resolution K is allocated within the loop, as the
     ! number of pixels might change, while the hi-res K stays the same
     allocate(K_hi(N_spec_hi, N_sv))
@@ -1623,22 +1628,7 @@ contains
     allocate(tmp_m1(N_sv, N_sv), tmp_m2(N_sv, N_sv))
     allocate(tmp_v1(N_sv), tmp_v2(N_sv), tmp_v3(N_spec_hi))
     allocate(KtSeK(N_sv, N_sv))
-    allocate(AK(N_sv, N_sv))
-
-
-    ! REMOVE ME!!!!!!!
-    ! REMOVE ME!!!!!!!
-    !call random_seed(size=seed_size)
-    !allocate(seed(seed_size))
-    !seed(:) = 111
-    !seed(1) = i_fp
-    !seed(2) = i_fr
-
-    !call random_seed(put=seed)
-    !call random_number(random_psurf)
-    !met_psurf(i_fp, i_fr) = met_psurf(i_fp, i_fr) + (random_psurf - 0.5d0) * 10000.d0
-    ! REMOVE ME!!!!!!!
-    ! REMOVE ME!!!!!!!
+    allocate(AK(N_sv, N_sv))!!
 
     ! ------------------------------------------------------------------
     !
@@ -1771,6 +1761,9 @@ contains
     if (SV%num_zlo > 0) then
        call logger%debug(fname, "Inserting ZLO priors")
        SV%svap(SV%idx_zlo(1)) = 0.0d0
+       do i=2, SV%num_zlo
+          SV%svap(SV%idx_zlo(i)) = 0.0d0
+       end do
     end if
 
     ! Temperature offset starts with zero
@@ -2144,6 +2137,19 @@ contains
              scn%op%albedo(:) = albedo_apriori
           endif
 
+
+          ! Set this to 0.0 regardless
+          this_zlo_radiance(:) = 0.0d0
+
+          ! Similar to the albedo polynomial, we produce the ZLO radiance
+          if (SV%num_zlo > 0) then
+             do i=1, SV%num_zlo
+                this_zlo_radiance(:) = this_zlo_radiance(:) + SV%svsv(SV%idx_zlo(i)) &
+                     * ((scn%op%wl(:) - scn%op%wl(center_pixel_hi)) ** (dble(i-1)))
+             end do
+          end if
+
+
           ! If solar parameters are retrieved, update the solar shift and stretch from the
           ! state vector. Otherwise the values stay at 0/1 respectively.
           if (SV%num_solar_shift == 1) this_solar_shift = SV%svsv(SV%idx_solar_shift(1))
@@ -2214,13 +2220,6 @@ contains
           this_sif_radiance = SV%svsv(SV%idx_sif(1))
        else
           this_sif_radiance = 0.0d0
-       end if
-
-       ! Same for ZLO
-       if (SV%num_zlo > 0) then
-          this_zlo_radiance = SV%svsv(SV%idx_zlo(1))
-       else
-          this_zlo_radiance = 0.0d0
        end if
 
        ! Heavy bit - calculate the optical properties given an atmosphere with gases
@@ -2718,6 +2717,7 @@ contains
 
        do q=1, n_stokes
           radiance_tmp_hi_nosif_nozlo(:,q) = this_solar(:,2) * radiance_calc_work_hi_stokes(:,q)
+
           if (q == 1) then
              radiance_calc_work_hi_stokes(:,q) = radiance_tmp_hi_nosif_nozlo(:,q) &
                   + this_sif_radiance + this_zlo_radiance
@@ -2750,6 +2750,17 @@ contains
                   / (1.0d0 - solar_doppler)
           end do
        end if
+
+       ! Calculate the ZLO polynomial coeff Jacobian
+       if (SV%num_zlo > 0) then
+          do i=1, SV%num_zlo
+                K_hi_stokes(:, SV%idx_zlo(i), 1) = ((scn%op%wl(:) - scn%op%wl(center_pixel_hi)) ** dble(i-1))
+                ! Apply the Stokes coefficient
+                !K_hi_stokes(:, SV%idx_zlo(i), 1) = K_hi_stokes(:, SV%idx_zlo(i), 1) &
+                !     * stokes_coef(1, i_fp, i_fr)
+          end do
+       end if
+
 
        ! Surface pressure Jacobian
        if (SV%num_psurf == 1) then
@@ -2909,10 +2920,6 @@ contains
        if (SV%num_sif > 0) then
           ! Plug in the Jacobians (SIF is easy)
           K(:, SV%idx_sif(1)) = 1.0d0 * stokes_coef(1, i_fp, i_fr)
-       end if
-       ! Same for ZLO
-       if (SV%num_zlo > 0) then
-          K(:, SV%idx_zlo(1)) = 1.0d0 * stokes_coef(1, i_fp, i_fr)
        end if
 
        ! Now calculate the noise-equivalent radiances
@@ -3098,9 +3105,8 @@ contains
                 end if
              end do
 
-             ! SIF and ZLO Jacobians does not need convolution, since it's just 1.0
+             ! SIF and Jacobians does not need convolution, since it's just 1.0
              if (i == SV%idx_sif(1)) skip_jacobian = .true.
-             if (i == SV%idx_zlo(1)) skip_jacobian = .true.
 
              ! If we have any reason to skip this Jacobian index for convolution,
              ! do it now.
@@ -3904,7 +3910,9 @@ contains
 
     if (SV%num_zlo > 0) then
        ! Put ZLO prior covariance at the continuum level of the band
-       Sa(SV%idx_zlo(1), SV%idx_zlo(1)) = continuum * continuum
+       do i=1, SV%num_zlo
+          Sa(SV%idx_zlo(i), SV%idx_zlo(i)) = continuum * continuum
+       end do
     end if
 
     if (SV%num_temp > 0) then

@@ -106,6 +106,10 @@ module control_mod
      integer :: albedo_order
      !> Surface albedo covariance (per order)
      double precision, allocatable :: albedo_cov(:)
+     !> Order of ZLO polynomial to be retrieved (number + 1)
+     integer :: zlo_order
+     !> ZLO covariance (per order)
+     double precision, allocatable :: zlo_cov(:)
      !> Number of solar irradiance scaling coefficients to be retrieved
      integer :: solar_irrad_scale_order
      !> Surface pressure prior covariance (in Pa)
@@ -967,6 +971,9 @@ contains
           call fini_extract(fini, win_str, 'albedo_order', .false., fini_int)
           CS%window(window_nr)%albedo_order = fini_int
 
+          call fini_extract(fini, win_str, 'zlo_order', .false., fini_int)
+          CS%window(window_nr)%zlo_order = fini_int
+
           call fini_extract(fini, win_str, 'solar_irrad_scale_order', .false., fini_int)
           CS%window(window_nr)%solar_irrad_scale_order = fini_int
 
@@ -1047,6 +1054,7 @@ contains
                 stop 1
              end if
           end if
+
 
           CS%window(window_nr)%num_gases = 0
           call fini_extract(fini, win_str, 'gases', .false., fini_string_array)

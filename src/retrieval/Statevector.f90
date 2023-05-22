@@ -426,7 +426,17 @@ contains
 
        ! We are retrieving ZLO! (this is the SAME as SIF essentially)
        if (split_string(i)%lower() == "zlo") then
-          num_zlo_parameters = 1
+
+          ! ZLO order needs to be >= 0
+          if (CS_win%zlo_order < 0) then
+             call logger%fatal(fname, "We are retrieving ZLO, but the ZLO order " &
+                  // "needs to be >= 0. Check if you've supplied a sensible value (or at all).")
+             stop 1
+          else
+             ! Albedo order 0 means simple factor, order 1 is with slope etc.
+             num_zlo_parameters = CS_win%zlo_order + 1
+          end if
+
        end if
 
        ! We are retrieving a temperature offset!

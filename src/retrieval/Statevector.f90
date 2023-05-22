@@ -564,7 +564,7 @@ contains
 
                       CS_win%aerosol_retrieve_aod(k) = .true.
                       num_aerosol_aod_parameters = num_aerosol_aod_parameters + 1
-                      
+
                       if (check_sv_retr_type == 'aod-log') then
                          call logger%debug(fname, ".. in log-space.")
                          CS_win%aerosol_retrieve_aod_log(k) = .true.

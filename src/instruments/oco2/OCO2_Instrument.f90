@@ -131,8 +131,12 @@ contains
     CS_general%N_spec(1) = int(dim_spec(1))
     call get_HDF5_dset_dims(file_id, "/SoundingMeasurements/radiance_weak_co2", dim_spec)
     CS_general%N_spec(2) = int(dim_spec(1))
-    call get_HDF5_dset_dims(file_id, "/SoundingMeasurements/radiance_strong_co2", dim_spec)
-    CS_general%N_spec(3) = int(dim_spec(1))
+
+    ! dirty hack for GSFC ESE
+    if (CS_general%N_bands > 2) then
+        call get_HDF5_dset_dims(file_id, "/SoundingMeasurements/radiance_strong_co2", dim_spec)
+        CS_general%N_spec(3) = int(dim_spec(1))
+    end if
     ! "dirty" hack for GeoCarb-type files
     if (CS_general%N_bands == 4) then
        call get_HDF5_dset_dims(file_id, "/SoundingMeasurements/radiance_ch4", dim_spec)

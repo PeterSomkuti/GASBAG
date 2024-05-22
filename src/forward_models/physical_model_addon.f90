@@ -604,21 +604,23 @@ contains
     ! Create a new pressure grid according to some scheme
 
 
-    deallocate(atm%p)
-    call calculate_UoL_pressure_grid( &
-         ptropo, &
-         atm%psurf, &
-         num_levels, &
-         atm%p &
-         )
-
     !deallocate(atm%p)
-    !call calculate_JPL_pressure_grid( &
-    !     plevels(1), &
+    !call calculate_UoL_pressure_grid( &
+    !     ptropo, &
     !     atm%psurf, &
     !     num_levels, &
     !     atm%p &
     !     )
+
+	call logger%info("rearrange_atmosphere_with_scheme", "Creating ACOS pressure levels..")
+
+    deallocate(atm%p)
+    call calculate_JPL_pressure_grid( &
+         plevels(1), &
+         atm%psurf, &
+         num_levels, &
+         atm%p &
+         )
 
 
     ! Step #3

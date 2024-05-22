@@ -14,7 +14,7 @@ module Beer_Lambert_mod
 
   implicit none
 
-  logical :: BL_SPHERICAL = .true.
+  logical :: BL_SPHERICAL = .false.
 
   public :: calculate_BL_radiance, calculate_BL_psurf_jacobian, &
        calculate_BL_temp_jacobian, calculate_BL_albedo_jacobian, &
@@ -306,7 +306,7 @@ contains
                           + scn%atm%layer_slant_path_viewing(i) &
                           ) &
                           * (scn%op%gas_tau_dvmr(2,j,i-1,i_gas) + &
-                          scn%op%gas_tau_dvmr(1,j,i,i_gas))
+                          scn%op%gas_tau_dvmr(1,j,i,i_gas)) / 2
                   end do
 
                end if
@@ -330,7 +330,7 @@ contains
                   do j = 1, size(dI_dVMR)
                      dI_dVMR(j) = -TOA_radiance(j) * ((1.0d0 / scn%mu0) + (1.0d0 / scn%mu)) * &
                           (scn%op%gas_tau_dvmr(2,j,i-1,i_gas) + &
-                          scn%op%gas_tau_dvmr(1,j,i,i_gas))
+                          scn%op%gas_tau_dvmr(1,j,i,i_gas)) / 2
                   end do
                end if
 

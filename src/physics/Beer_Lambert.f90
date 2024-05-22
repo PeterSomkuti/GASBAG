@@ -306,7 +306,7 @@ contains
                           + scn%atm%layer_slant_path_viewing(i) &
                           ) &
                           * (scn%op%gas_tau_dvmr(2,j,i-1,i_gas) + &
-                          scn%op%gas_tau_dvmr(1,j,i,i_gas)) / 2
+                          scn%op%gas_tau_dvmr(1,j,i,i_gas))
                   end do
 
                end if
@@ -330,7 +330,7 @@ contains
                   do j = 1, size(dI_dVMR)
                      dI_dVMR(j) = -TOA_radiance(j) * ((1.0d0 / scn%mu0) + (1.0d0 / scn%mu)) * &
                           (scn%op%gas_tau_dvmr(2,j,i-1,i_gas) + &
-                          scn%op%gas_tau_dvmr(1,j,i,i_gas)) / 2
+                          scn%op%gas_tau_dvmr(1,j,i,i_gas))
                   end do
                end if
 

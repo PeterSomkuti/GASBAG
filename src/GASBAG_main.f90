@@ -19,6 +19,7 @@ program GASBAG
   use instruments_mod, only: generic_instrument
   use file_utils_mod, only: check_hdf_error, write_string_hdf_dataset, &
        write_config_into_groups
+  use gosat_mod
   use oco2_mod
   use perform_retrievals_mod, only: perform_retrievals
 
@@ -45,7 +46,7 @@ program GASBAG
   type(datetime) :: gasbag_start
   type(datetime) :: gasbag_stop
   type(timedelta) :: duration
-
+  
 
   ! Start measuring the total program execution time in real
   ! machine clock.
@@ -72,9 +73,11 @@ program GASBAG
 
   ! Initialize the whole thing by reading the configuration file
   call initialize_config(fini)
+  call logger%info("Main", "Finished logger initialization.")
 
   ! Initialize the program control_mod structure (MCS) with the settings
   ! from the config file.
+  call logger%info("Main", "Populating MCS structure.")
   call populate_MCS(fini, CS)
 
   ! This is where the my_insturment type is properly allocated using one of
@@ -83,9 +86,13 @@ program GASBAG
   ! a (sadly maybe cumbersome) SELECT TYPE statement - but this is just how
   ! Fortran works with run-time polymorphism.
 
+  call logger%info("Main", "Selecting instrument ..")
   if (CS%input%instrument_name%lower() == 'oco2') then
      allocate(oco2_instrument :: my_instrument)
      call logger%info("Main", "Using instrument: OCO-2")
+  elseif (CS%input%instrument_name%lower() == 'gosat') then
+     allocate(gosat_instrument :: my_instrument)
+     call logger%info("Main", "Using instrument: GOSAT")
   else
      call logger%fatal("Main", "Unknown instrument " // CS%input%instrument_name)
      stop 1
@@ -126,10 +133,12 @@ program GASBAG
   ! Scan the L1B file for some global values that the rest of the
   ! code needs (number of bands etc.)
   select type(my_instrument)
+  ! Scan the L1b file - we need some info from there, mostly the
+  ! number of frames, footprints, bands and spectral points
   type is (oco2_instrument)
-     ! Scan the L1b file - we need some info from there, mostly the
-     ! number of frames, footprints, bands and spectral points
-     call my_instrument%scan_l1b_file(CS%input%l1b_filename, CS%general)
+     call my_instrument%oco2_scan_l1b_file(CS%input%l1b_filename, CS%general)
+  type is (gosat_instrument)
+     call my_instrument%gosat_scan_l1b_file(CS%input%l1b_filename, CS%general)
   end select
 
 

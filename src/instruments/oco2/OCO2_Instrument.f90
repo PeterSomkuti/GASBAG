@@ -27,7 +27,7 @@ module oco2_mod
   !> (empty) generic instrument type.
   type, extends(generic_instrument), public :: oco2_instrument
    contains
-     procedure, nopass :: scan_l1b_file
+     procedure, nopass :: oco2_scan_l1b_file
 
      procedure, nopass :: calculate_dispersion
      procedure, nopass :: calculate_noise
@@ -56,7 +56,7 @@ contains
   !> @brief Scans the L1B file and extracts some global information
   !> @param l1b_file Path to L1B file
   !> @param CS_general Control-general object
-  subroutine scan_l1b_file(l1b_file, CS_general)
+  subroutine oco2_scan_l1b_file(l1b_file, CS_general)
     !! Checks whether this is indeed a valid OCO-2 l1b file that has all
     !! the required fields and variables..
 
@@ -148,7 +148,7 @@ contains
     call h5fclose_f(file_id, hdferr)
     call check_hdf_error(hdferr, fname, "Error closing HDF file: " // trim(l1b_file%chars()))
 
-  end subroutine scan_l1b_file
+  end subroutine oco2_scan_l1b_file
 
 
 

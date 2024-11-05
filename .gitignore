@@ -2,8 +2,26 @@
 *.png
 *.h5
 *.pdf
+*.dat
+*.bak*
+*.log
+*.hdf
+*.dat*
 .*#*
 
 work/
 build/
 .DS_Store
+doc/doxygen/html
+doc/doxygen/latex
+tools/__pycache__/jdutil.cpython-37.pyc
+src/forward_models/ *Minibuf-1*
+oco2_L2GSB_20160101_v5_baseline.ini
+oco2_L2GSB_20160101_v5c_clear-sky_baseline.ini
+standard_ratio.ini
+tropomi_test.ini
+.vscode/settings.json
+.gitignore
+gosat_ratio.ini
+fort.-10
+ch4_template.ini

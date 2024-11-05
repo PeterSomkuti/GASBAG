@@ -21,6 +21,7 @@ contains
     use file_utils_mod, only: get_HDF5_dset_dims, check_hdf_error
     use guanter_model_mod
     use physical_model_mod
+    use gosat_mod
     use oco2_mod
 
     ! Third-party modules

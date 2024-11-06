@@ -29,25 +29,25 @@ module oco2_mod
    contains
      procedure, nopass :: oco2_scan_l1b_file
 
-     procedure, nopass :: calculate_dispersion
-     procedure, nopass :: calculate_noise
-     procedure, nopass :: check_radiance_valid
-     procedure, nopass :: convert_time_string_to_date
+     procedure, nopass :: oco2_calculate_dispersion
+     procedure, nopass :: oco2_calculate_noise
+     procedure, nopass :: oco2_check_radiance_valid
+     procedure, nopass :: oco2_convert_time_string_to_date
 
-     procedure, nopass :: read_sounding_ids
-     procedure, nopass :: read_sounding_qual_flag
-     procedure, nopass :: read_time_strings
-     procedure, nopass :: read_l1b_dispersion
-     procedure, nopass :: read_l1b_snr_coef
-     procedure, nopass :: read_ils_data
-     procedure, nopass :: read_all_spectra
-     procedure, nopass :: read_one_spectrum
-     procedure, nopass :: read_sounding_geometry
-     procedure, nopass :: read_sounding_location
-     procedure, nopass :: read_bad_sample_list
-     procedure, nopass :: read_spike_filter
-     procedure, nopass :: read_stokes_coef
-     procedure, nopass :: read_MET_data
+     procedure, nopass :: oco2_read_sounding_ids
+     procedure, nopass :: oco2_read_sounding_qual_flag
+     procedure, nopass :: oco2_read_time_strings
+     procedure, nopass :: oco2_read_l1b_dispersion
+     procedure, nopass :: oco2_read_l1b_snr_coef
+     procedure, nopass :: oco2_read_ils_data
+     procedure, nopass :: oco2_read_all_spectra
+     procedure, nopass :: oco2_read_one_spectrum
+     procedure, nopass :: oco2_read_sounding_geometry
+     procedure, nopass :: oco2_read_sounding_location
+     procedure, nopass :: oco2_read_bad_sample_list
+     procedure, nopass :: oco2_read_spike_filter
+     procedure, nopass :: oco2_read_stokes_coef
+     procedure, nopass :: oco2_read_MET_data
   end type oco2_instrument
 
 
@@ -156,7 +156,7 @@ contains
   !> @brief Read the dispersion coefficients from the L1B file
   !> @param l1b_file_id HDF File ID of the L1B file
   !> @param dispersion_coeffs Unallocated array for dispersion coefficients (coef, fp, band)
-  subroutine read_l1b_dispersion(l1b_file_id, dispersion_coeffs)
+  subroutine oco2_read_l1b_dispersion(l1b_file_id, dispersion_coeffs)
 
     implicit none
 
@@ -164,18 +164,18 @@ contains
     double precision, allocatable, intent(out) :: dispersion_coeffs(:,:,:)
 
     integer(hsize_t), allocatable :: disp_shape(:)
-    character(len=*), parameter :: fname = "read_l1b_dispersion(oco2)"
+    character(len=*), parameter :: fname = "oco2_read_l1b_dispersion(oco2)"
     character(len=*), parameter :: dset_name = "/InstrumentHeader/dispersion_coef_samp"
 
     ! Coeffs, footprints, bands
     call read_DP_hdf_dataset(l1b_file_id, dset_name, dispersion_coeffs, disp_shape)
 
-  end subroutine read_l1b_dispersion
+  end subroutine oco2_read_l1b_dispersion
 
   !> @brief Read the dispersion coefficients from the L1B file
   !> @param l1b_file_id HDF File ID of the L1B file
   !> @param snr_coeffs Unallocated array for SNR coefficients (coef, pixel, fp, band)
-  subroutine read_l1b_snr_coef(l1b_file_id, snr_coefs)
+  subroutine oco2_read_l1b_snr_coef(l1b_file_id, snr_coefs)
 
     implicit none
 
@@ -183,13 +183,13 @@ contains
     double precision, allocatable, intent(out) :: snr_coefs(:,:,:,:)
 
     integer(hsize_t), allocatable :: snr_shape(:)
-    character(len=*), parameter :: fname = "read_l1b_snr_coefs(oco2)"
+    character(len=*), parameter :: fname = "oco2_read_l1b_snr_coefs(oco2)"
     character(len=*), parameter :: dset_name = "/InstrumentHeader/snr_coef"
 
     ! coefficients, spectral indices, footprints, bands
     call read_DP_hdf_dataset(l1b_file_id, dset_name, snr_coefs, snr_shape)
 
-  end subroutine read_l1b_snr_coef
+  end subroutine oco2_read_l1b_snr_coef
 
 
   !> @brief Calculate the dispersion array, based on the dispersion coefficients
@@ -197,7 +197,7 @@ contains
   !> @param dispersion dispersion array (pixel)
   !> @param band Band number
   !> @param fp Footprint number
-  subroutine calculate_dispersion(disp_coef, dispersion, band, fp)
+  subroutine oco2_calculate_dispersion(disp_coef, dispersion, band, fp)
 
     implicit none
 
@@ -217,14 +217,14 @@ contains
        end do
     end do
 
-  end subroutine calculate_dispersion
+  end subroutine oco2_calculate_dispersion
 
 
   !> @brief Reads all spectra in an L1B file
   !> @param l1b_file_id HDF file handler ID
   !> @param Instrument band index
   !> @param spectra Allocatable array to hold all spectra
-  subroutine read_all_spectra(l1b_file_id, band, spectra)
+  subroutine oco2_read_all_spectra(l1b_file_id, band, spectra)
 
     implicit none
 
@@ -255,7 +255,7 @@ contains
     call logger%info(fname, "Reading ALL spectra from L1B from field: " // trim(dset_name))
     call read_DP_hdf_dataset(l1b_file_id, dset_name, spectra, dset_dims)
 
-  end subroutine read_all_spectra
+  end subroutine oco2_read_all_spectra
 
   !> @brief Read one single spectrum from the L1B data
   !> @param l1b_file_id HDF File ID of the L1B file
@@ -264,7 +264,7 @@ contains
   !> @param band Band number
   !> @param N_spec Number of spectral points
   !> @param spectrum Output spectral array
-  subroutine read_one_spectrum(l1b_file_id, i_fr, i_fp, band, N_spec, spectrum)
+  subroutine oco2_read_one_spectrum(l1b_file_id, i_fr, i_fp, band, N_spec, spectrum)
 
     ! Select one (!) OCO-2 sounding via HDF5 hyperslab selection and feed it
     ! into the array "spectrum". The chosen spectrum is selected by the indices
@@ -276,7 +276,7 @@ contains
     integer, intent(in) :: i_fr, i_fp, band, N_spec
     double precision, allocatable, intent(inout) :: spectrum(:)
 
-    character(len=*), parameter :: fname = "read_one_spectrum(oco2)"
+    character(len=*), parameter :: fname = "oco2_read_one_spectrum(oco2)"
     character(len=999) :: dset_name
     integer(hid_t) :: dset_id, dspace_id, memspace_id
     integer(hsize_t) :: hs_offset(3), hs_count(3)
@@ -357,7 +357,7 @@ contains
     call check_hdf_error(hdferr, fname, "Error closing dataset id for " // trim(dset_name))
 !$OMP END CRITICAL
 
-  end subroutine read_one_spectrum
+  end subroutine oco2_read_one_spectrum
 
 
   !> @brief Calculate the noise-equivalent radiances from the SNR coefficients
@@ -369,7 +369,7 @@ contains
   !> @param maxms Maximally allowed radiance in band
   !> @param idx_start Starting index of radiance slice
   !> @param idx_end Last index of radiance slice (not used)
-  subroutine calculate_noise(snr_coefs, radiance, noise, fp, band, maxms, idx_start, idx_end)
+  subroutine oco2_calculate_noise(snr_coefs, radiance, noise, fp, band, maxms, idx_start, idx_end)
 
     implicit none
 
@@ -386,7 +386,7 @@ contains
             (snr_coefs(1,idx_start+i-1,fp,band)**2) + (snr_coefs(2,idx_start+i-1,fp,band)**2))
     end do
 
-  end subroutine calculate_noise
+  end subroutine oco2_calculate_noise
 
   !> @brief Check if the radiance array within the bounds that we're interested in
   !> is actually valid.
@@ -394,7 +394,7 @@ contains
   !> @param radiance Radiance array, extracted from the L1B
   !> @param idx_start Starting index of radiance slice to check
   !> @param idx_end Last index of radiance slice to check
-  subroutine check_radiance_valid(l1b_file_id, radiance, idx_start, idx_end, valid)
+  subroutine oco2_check_radiance_valid(l1b_file_id, radiance, idx_start, idx_end, valid)
 
     implicit none
 
@@ -415,19 +415,19 @@ contains
        valid = .false.
     end if
 
-  end subroutine check_radiance_valid
+  end subroutine oco2_check_radiance_valid
 
   !> @brief Read the whole sounding ID array
   !> @param l1b_file_id HDF File ID of the L1B file
   !> @param sounding_ids Sounding ID array (fp, frame)
-  subroutine read_sounding_ids(l1b_file_id, sounding_ids)
+  subroutine oco2_read_sounding_ids(l1b_file_id, sounding_ids)
 
     implicit none
 
     integer(hid_t), intent(in) :: l1b_file_id
     integer(8), dimension(:,:), allocatable, intent(out) :: sounding_ids
 
-    character(len=*), parameter :: fname = "read_sounding_ids"
+    character(len=*), parameter :: fname = "oco2_read_sounding_ids"
     integer(hid_t) :: dset_id, filetype
     integer(hid_t), dimension(:), allocatable :: dset_dims
     integer :: hdferr
@@ -445,37 +445,37 @@ contains
     call h5dread_f(dset_id, filetype, sounding_ids, dset_dims, hdferr)
     call check_hdf_error(hdferr, fname, "Error reading in: /SoundingGeometry/sounding_id")
 
-  end subroutine read_sounding_ids
+  end subroutine oco2_read_sounding_ids
 
   !> @brief Reads all sounding quality flags in the L1B file
   !> @param l1b_file_id HDF File ID of the L1B file
   !> @param sounding_qual_flag Sounding Quality flag array (fp, frame)
-  subroutine read_sounding_qual_flag(l1b_file_id, sounding_qual_flag)
+  subroutine oco2_read_sounding_qual_flag(l1b_file_id, sounding_qual_flag)
 
     implicit none
 
     integer(hid_t), intent(in) :: l1b_file_id
     integer, dimension(:,:), allocatable, intent(out) :: sounding_qual_flag
 
-    character(len=*), parameter :: fname = "read_sounding_qual_flag(oco2)"
+    character(len=*), parameter :: fname = "oco2_read_sounding_qual_flag(oco2)"
     integer(hsize_t), dimension(:), allocatable :: dset_dims
 
     call read_INT_hdf_dataset(l1b_file_id, "SoundingGeometry/sounding_qual_flag", &
          sounding_qual_flag, dset_dims)
 
-  end subroutine read_sounding_qual_flag
+  end subroutine oco2_read_sounding_qual_flag
 
 
   !> @brief Reads all sounding time strings flags in the L1B file
   !> @param l1b_file_id HDF File ID of the L1B file
   !> @param time_strings Sounding time string array (fp, frame)
-  subroutine read_time_strings(l1b_file_id, time_strings)
+  subroutine oco2_read_time_strings(l1b_file_id, time_strings)
 
     implicit none
     integer(hid_t), intent(in) :: l1b_file_id
     character(len=25), dimension(:), allocatable, intent(out) :: time_strings
     ! OCO-2 time strings have 24 characters!
-    character(len=*), parameter :: fname = "read_time_strings"
+    character(len=*), parameter :: fname = "oco2_read_time_strings"
     integer :: hdferr
     integer(hid_t) :: dset_id, filetype
     integer(hid_t), dimension(:), allocatable :: dset_dims
@@ -493,14 +493,14 @@ contains
     !call h5dread_f(dset_id, H5T_NATIVE_CHARACTER, time_strings, dset_dims, hdferr)
     call check_hdf_error(hdferr, fname, "Error reading in: /FrameHeader/frame_time_string")
 
-  end subroutine read_time_strings
+  end subroutine oco2_read_time_strings
 
 
   !> @brief Converts a time string to a date object
   !> @param time_string Sounding time string
   !> @param date Date object
   !> @param success Conversion successful?
-  subroutine convert_time_string_to_date(time_string, date, success)
+  subroutine oco2_convert_time_string_to_date(time_string, date, success)
 
     ! Turn a OCO-2 time string into a datetype object
 
@@ -535,7 +535,7 @@ contains
 
     success = .true.
 
-  end subroutine convert_time_string_to_date
+  end subroutine oco2_convert_time_string_to_date
 
 
   !> @brief Read variables related to the sounding scene geometry from L1B
@@ -545,7 +545,7 @@ contains
   !> @param SAA SAA array (fp, frame)
   !> @param VZA VZA array (fp, frame)
   !> @param VAA VAA array (fp, frame)
-  subroutine read_sounding_geometry(l1b_file_id, band, N_fp, N_fr, &
+  subroutine oco2_read_sounding_geometry(l1b_file_id, band, N_fp, N_fr, &
        observation_mode, SZA, SAA, VZA, VAA)
 
     implicit none
@@ -624,7 +624,7 @@ contains
 
     end if
 
-  end subroutine read_sounding_geometry
+  end subroutine oco2_read_sounding_geometry
 
   !> @brief Reads Stokes coefficients for the entire L1B file
   !> @param l1b_file_id HDF File ID of the L1B file
@@ -633,7 +633,7 @@ contains
   !> @param N_fr Number of frames
   !> @param observation_mode Observation mode (string)
   !> @param stokes_coefs Stokes coefficient array (coeff, footprint, frame)
-  subroutine read_stokes_coef(l1b_file_id, band, N_fp, N_fr, &
+  subroutine oco2_read_stokes_coef(l1b_file_id, band, N_fp, N_fr, &
        observation_mode, stokes_coefs)
 
     implicit none
@@ -685,14 +685,14 @@ contains
     end if
 
 
-  end subroutine read_stokes_coef
+  end subroutine oco2_read_stokes_coef
 
 
   !> @brief Reads ILS tables for the entire L1B file
   !> @param l1b_file_id HDF File ID of the L1B file
   !> @param ils_delta_lambda ILS delta lambda array
   !> @param ils_relative_response ILS relative response array
-  subroutine read_ils_data(file_id, ils_delta_lambda, ils_relative_response)
+  subroutine oco2_read_ils_data(file_id, ils_delta_lambda, ils_relative_response)
 
     implicit none
 
@@ -703,7 +703,7 @@ contains
     real, allocatable :: ils_delta_lambda_5d(:,:,:,:,:)
     real, allocatable :: ils_relative_response_5d(:,:,:,:,:)
 
-    character(len=*), parameter :: fname = "read_ils_data(oco2)"
+    character(len=*), parameter :: fname = "oco2_read_ils_data(oco2)"
     integer(hsize_t), dimension(:), allocatable :: dset_dims
     integer :: hdferr
     logical :: is_L1B
@@ -755,7 +755,7 @@ contains
        end if
     end if
 
-  end subroutine read_ils_data
+  end subroutine oco2_read_ils_data
 
   !> @brief Reads sounding location data (lon, lat, alt, etc.) for the entire L1B file
   !> @param l1b_file_id HDF File ID of the L1B file
@@ -768,7 +768,7 @@ contains
   !> @param altitude Altitude
   !> @param rel_vel Relative velocity (scene - spacecraft)
   !> @param rel_solar_vel Relative velocity (sun - scene)
-  subroutine read_sounding_location(l1b_file_id, band, N_fp, N_fr, &
+  subroutine oco2_read_sounding_location(l1b_file_id, band, N_fp, N_fr, &
        observation_mode, &
        lon, lat, altitude, rel_vel, rel_solar_vel)
 
@@ -846,13 +846,13 @@ contains
     allocate(rel_solar_vel(N_fp, N_fr))
     rel_solar_vel(:,:) = 0.0d0
 
-  end subroutine read_sounding_location
+  end subroutine oco2_read_sounding_location
 
 
   !> @brief Read the whole bad sample list
   !> @param l1b_file_id HDF File ID of the L1B file
   !> @param bad_sample_list Bad sample list array (sample, fp, frame)
-  subroutine read_bad_sample_list(l1b_file_id, bad_sample_list)
+  subroutine oco2_read_bad_sample_list(l1b_file_id, bad_sample_list)
     implicit none
     integer(hid_t), intent(in) :: l1b_file_id
     integer, allocatable, intent(inout) :: bad_sample_list(:,:,:)
@@ -861,14 +861,14 @@ contains
 
     call read_INT_hdf_dataset(l1b_file_id, "InstrumentHeader/bad_sample_list", bad_sample_list, dset_dims)
 
-  end subroutine read_bad_sample_list
+  end subroutine oco2_read_bad_sample_list
 
 
   !> @brief Read the spike list for a given spectrometer
   !> @param l1b_file_id HDF File ID of the L1B file
   !> @param spike_list Spike list array (fp, frame)
   !> @param band Band index
-  subroutine read_spike_filter(l1b_file_id, spike_list, band)
+  subroutine oco2_read_spike_filter(l1b_file_id, spike_list, band)
     implicit none
     integer(hid_t), intent(in) :: l1b_file_id
     integer, allocatable, intent(inout) :: spike_list(:,:,:)
@@ -893,7 +893,7 @@ contains
        stop 1
     end if
 
-  end subroutine read_spike_filter
+  end subroutine oco2_read_spike_filter
 
 
   !> @brief Read the basic meteorological data from the MET file
@@ -904,7 +904,7 @@ contains
   !> @param met_T_profiles Temperature profiles (on p levels) from MET file (level, footprint, frame)
   !> @param met_SH_profiles Humidity profiles (on p levels) from MET file (level, footprint, frame)
   !> @param met_psurf Meteorological surface pressure (footprint, frame)
-  subroutine read_MET_data(met_file_id, l1b_file_id, observation_mode, &
+  subroutine oco2_read_MET_data(met_file_id, l1b_file_id, observation_mode, &
        met_P_levels, met_T_profiles, met_SH_profiles, met_psurf)
 
     integer(hid_t), intent(in) :: met_file_id
@@ -971,6 +971,6 @@ contains
 
     end if
 
-  end subroutine read_MET_data
+  end subroutine oco2_read_MET_data
 
 end module oco2_mod

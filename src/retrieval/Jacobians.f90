@@ -146,7 +146,7 @@ contains
     type is (oco2_instrument)
 
        ! Calculate new dispersion grid using perturbed coefficients
-       call my_instrument%calculate_dispersion(dispersion_pert, &
+       call my_instrument%oco2_calculate_dispersion(dispersion_pert, &
             this_dispersion(:), band, i_fp)
 
        ! Apply instrument Doppler shift

@@ -202,16 +202,16 @@ contains
        call read_DP_hdf_dataset(l1b_file_id, dset_name, MaxMS, dset_dims)
 
        ! Read dispersion coefficients and create dispersion array
-       call my_instrument%read_l1b_dispersion(l1b_file_id, dispersion_coefs)
+       call my_instrument%oco2_read_l1b_dispersion(l1b_file_id, dispersion_coefs)
        ! Grab the SNR coefficients for noise calculations
-       call my_instrument%read_l1b_snr_coef(l1b_file_id, snr_coefs)
+       call my_instrument%oco2_read_l1b_snr_coef(l1b_file_id, snr_coefs)
        ! Read in the sounding id's
-       call my_instrument%read_sounding_ids(l1b_file_id, sounding_ids)
+       call my_instrument%oco2_read_sounding_ids(l1b_file_id, sounding_ids)
 
        allocate(dispersion(maxval(CS%general%N_spec), CS%general%N_fp, CS%general%N_bands))
        do band=1, N_bands
           do fp=1, N_fp
-             call my_instrument%calculate_dispersion(dispersion_coefs(:,fp,band), dispersion(:,fp,band), band, fp)
+             call my_instrument%oco2_calculate_dispersion(dispersion_coefs(:,fp,band), dispersion(:,fp,band), band, fp)
           end do
        end do
 
@@ -474,7 +474,7 @@ contains
     ! Read the spectrum from the L1B HDF file
     select type(my_instrument)
     type is (oco2_instrument)
-       call my_instrument%read_one_spectrum(l1b_file_id, i_fr, i_fp, &
+       call my_instrument%oco2_read_one_spectrum(l1b_file_id, i_fr, i_fp, &
             band, CS%general%N_spec(band), radiance_l1b)
     end select
 
@@ -522,7 +522,7 @@ contains
     ! Here we check the radiance
     select type(my_instrument)
     type is (oco2_instrument)
-       call my_instrument%check_radiance_valid(l1b_file_id, radiance_work, &
+       call my_instrument%oco2_check_radiance_valid(l1b_file_id, radiance_work, &
             l1b_wl_idx_min, l1b_wl_idx_max, &
             radiance_OK)
     end select
@@ -537,7 +537,7 @@ contains
     ! Now calculate the noise-equivalent radiances
     select type(my_instrument)
     type is (oco2_instrument)
-       call my_instrument%calculate_noise( &
+       call my_instrument%oco2_calculate_noise( &
             snr_coefs, &
             radiance_work, &
             noise_work, &

@@ -22,6 +22,7 @@ module physical_model_mod
        read_DP_hdf_dataset, write_INT_hdf_dataset
   use control_mod, only: CS_t
   use instruments_mod, only: generic_instrument
+  use gosat_mod
   use oco2_mod
   use solar_model_mod
   use math_utils_mod
@@ -317,7 +318,7 @@ contains
     select type(my_instrument)
     type is (oco2_instrument)
 
-       call my_instrument%read_MET_data(met_file_id, l1b_file_id, &
+       call my_instrument%oco2_read_MET_data(met_file_id, l1b_file_id, &
             CS%algorithm%observation_mode, &
             met_P_levels, met_T_profiles, met_SH_profiles, met_psurf)
 
@@ -332,14 +333,14 @@ contains
        if (CS%algorithm%observation_mode == "downlooking") then
           ! These here also only make sense in a downlooking position.
           ! Read in the sounding id's
-          call my_instrument%read_sounding_ids(l1b_file_id, sounding_ids)
+          call my_instrument%oco2_read_sounding_ids(l1b_file_id, sounding_ids)
 
           ! We can check if the MET and L1B match up by comparing the sounding_id
           ! field in both files - which should be identical!
           call h5lexists_f(met_file_id, "/SoundingGeometry/sounding_id", &
                met_sounding_exists, hdferr)
           if (met_sounding_exists) then
-             call my_instrument%read_sounding_ids(met_file_id, sounding_ids_met)
+             call my_instrument%oco2_read_sounding_ids(met_file_id, sounding_ids_met)
 
              !if (all(sounding_ids == sounding_ids_met)) then
              !   call logger%debug(fname, "L1B and MET have same Sounding IDs - good.")
@@ -363,32 +364,32 @@ contains
        call read_DP_hdf_dataset(l1b_file_id, dset_name, MaxMS, dset_dims)
 
        ! Grab the SNR coefficients for noise calculations
-       call my_instrument%read_l1b_snr_coef(l1b_file_id, snr_coefs)
+       call my_instrument%oco2_read_l1b_snr_coef(l1b_file_id, snr_coefs)
        ! Read the time strings
-       call my_instrument%read_time_strings(l1b_file_id, frame_time_strings)
+       call my_instrument%oco2_read_time_strings(l1b_file_id, frame_time_strings)
 
        ! Read in the instrument ILS data
        ! If an ARP file is supplied, we need to prioritize that
        if (CS%input%arp_filename /= "") then
-          call my_instrument%read_ils_data(arp_file_id, ils_delta_lambda, &
+          call my_instrument%oco2_read_ils_data(arp_file_id, ils_delta_lambda, &
                ils_relative_response)
        else
           ! Otherwise, just read from the L1B file..
-          call my_instrument%read_ils_data(l1b_file_id, ils_delta_lambda, &
+          call my_instrument%oco2_read_ils_data(l1b_file_id, ils_delta_lambda, &
                ils_relative_response)
        end if
        ! Read in bad sample list (if it exists)
        call h5lexists_f(l1b_file_id, "/InstrumentHeader/bad_sample_list", &
             bad_sample_exists, hdferr)
        if (bad_sample_exists) then
-          call my_instrument%read_bad_sample_list(l1b_file_id, bad_sample_list)
+          call my_instrument%oco2_read_bad_sample_list(l1b_file_id, bad_sample_list)
        end if
 
        ! Read dispersion coefficients and create dispersion array
-       call my_instrument%read_l1b_dispersion(l1b_file_id, dispersion_coefs)
+       call my_instrument%oco2_read_l1b_dispersion(l1b_file_id, dispersion_coefs)
 
        ! Read sounding quality flags
-       call my_instrument%read_sounding_qual_flag(l1b_file_id, sounding_qual_flag)
+       call my_instrument%oco2_read_sounding_qual_flag(l1b_file_id, sounding_qual_flag)
 
        ! Grab the number of spectral pixels in this band - we need to grab the largest value
        ! of all bands here. TODO: This will cause problems if we have different number of
@@ -404,11 +405,37 @@ contains
 
        do band=1, num_band
           do i_fp=1, num_fp
-             call my_instrument%calculate_dispersion(dispersion_coefs(:, i_fp, &
+             call my_instrument%oco2_calculate_dispersion(dispersion_coefs(:, i_fp, &
                   band), dispersion(:, i_fp, band), band, i_fp)
           end do
        end do
+       ! End OCO-2 type
+       
+    type is (gosat_instrument)    
 
+       call my_instrument%gosat_read_MET_data(met_file_id, l1b_file_id, &
+            CS%algorithm%observation_mode, &
+            met_P_levels, met_T_profiles, met_SH_profiles, met_psurf)
+
+       ! Pressure levels of p=0 don't agree well with the rest of the code,
+       ! especially when logarithms are calculated. So I'm replacing them
+       ! right here with a small value.
+       ! (This really shouldn't occur anyway)
+       if (allocated(met_P_levels)) then
+           where (met_P_levels < 1d-10) met_P_levels = 1d-10
+       end if
+
+       ! Sounding IDs
+       call my_instrument%gosat_read_sounding_ids(l1b_file_id, sounding_ids)
+       ! Read the time strings
+       call my_instrument%gosat_read_time_strings(l1b_file_id, frame_time_strings)
+       ! Read the ILS
+       call my_instrument%gosat_read_ils_data(l1b_file_id, ils_delta_lambda, &
+            ils_relative_response)
+          
+       read(*,*)
+
+       
     end select
 
     ! We can also read in the aerosol data right here, as they are the same for
@@ -581,19 +608,19 @@ contains
           if (CS%input%preload_spectra) then
              call logger%info(fname, "Reading in all radiances into memory.")
              if (allocated(all_L1B_radiances)) deallocate(all_L1B_radiances)
-             call my_instrument%read_all_spectra(l1b_file_id, band, all_L1B_radiances)
+             call my_instrument%oco2_read_all_spectra(l1b_file_id, band, all_L1B_radiances)
           end if
 
           ! Read in the measurement geometries - per band
-          call my_instrument%read_sounding_geometry(l1b_file_id, band, &
+          call my_instrument%oco2_read_sounding_geometry(l1b_file_id, band, &
                CS%general%N_fp, CS%general%N_frame, CS%algorithm%observation_mode, &
                SZA, SAA, VZA, VAA)
           ! Read in the measurement location
-          call my_instrument%read_sounding_location(l1b_file_id, band, &
+          call my_instrument%oco2_read_sounding_location(l1b_file_id, band, &
                CS%general%N_fp, CS%general%N_frame, CS%algorithm%observation_mode, &
                lon, lat, altitude, relative_velocity, relative_solar_velocity)
           ! Grab the L1B stokes coefficients
-          call my_instrument%read_stokes_coef(l1b_file_id, band, &
+          call my_instrument%oco2_read_stokes_coef(l1b_file_id, band, &
                CS%general%N_fp, CS%general%N_frame, &
                CS%algorithm%observation_mode, stokes_coef)
 
@@ -601,7 +628,7 @@ contains
           call h5lexists_f(l1b_file_id, "/SpikeEOF", spike_exists, hdferr)
           if (spike_exists) then
              if (allocated(spike_list)) deallocate(spike_list)
-             call my_instrument%read_spike_filter(l1b_file_id, spike_list, band)
+             call my_instrument%oco2_read_spike_filter(l1b_file_id, spike_list, band)
           end if
 
        end select
@@ -1424,7 +1451,7 @@ contains
           end if
        else
           ! Read the L1B spectrum for this one measurement in normal mode!
-          call my_instrument%read_one_spectrum( &
+          call my_instrument%oco2_read_one_spectrum( &
                l1b_file_id, &
                i_fr, &
                i_fp, &
@@ -1446,7 +1473,7 @@ contains
     select type(my_instrument)
     type is (oco2_instrument)
        ! Convert the date-time-string object in the L1B to a date-time-object "date"
-       call my_instrument%convert_time_string_to_date(&
+       call my_instrument%oco2_convert_time_string_to_date(&
             frame_time_strings(i_fr), &
             scn%date, success_time_convert)
     end select
@@ -2553,7 +2580,7 @@ contains
        ! Calculate the wavelength grid using those dispersion coefficients
        select type(my_instrument)
        type is (oco2_instrument)
-          call my_instrument%calculate_dispersion(this_dispersion_coefs, &
+          call my_instrument%oco2_calculate_dispersion(this_dispersion_coefs, &
                this_dispersion(:), band, i_fp)
        end select
 
@@ -2589,7 +2616,7 @@ contains
 
        select type(my_instrument)
        type is (oco2_instrument)
-          call my_instrument%check_radiance_valid(l1b_file_id, radiance_l1b, &
+          call my_instrument%oco2_check_radiance_valid(l1b_file_id, radiance_l1b, &
                l1b_wl_idx_min, l1b_wl_idx_max, radiance_OK)
        end select
 
@@ -2926,7 +2953,7 @@ contains
        select type(my_instrument)
        type is (oco2_instrument)
 
-          call my_instrument%calculate_noise( &
+          call my_instrument%oco2_calculate_noise( &
                snr_coefs, radiance_meas_work, &
                noise_work, i_fp, band, MaxMS(band), &
                l1b_wl_idx_min, l1b_wl_idx_max)

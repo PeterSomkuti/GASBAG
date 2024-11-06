@@ -32,9 +32,9 @@ module gosat_mod
     !procedure, nopass :: check_radiance_valid
     !procedure, nopass :: convert_time_string_to_date
  
-    !procedure, nopass :: read_sounding_ids
+    procedure, nopass :: gosat_read_sounding_ids
     !procedure, nopass :: read_sounding_qual_flag
-    !procedure, nopass :: read_time_strings
+    procedure, nopass :: gosat_read_time_strings
     !procedure, nopass :: read_l1b_dispersion
     !procedure, nopass :: read_l1b_snr_coef
     !procedure, nopass :: read_ils_data
@@ -45,7 +45,7 @@ module gosat_mod
     !procedure, nopass :: read_bad_sample_list
     !procedure, nopass :: read_spike_filter
     !procedure, nopass :: read_stokes_coef
-    !procedure, nopass :: read_MET_data
+    procedure, nopass :: gosat_read_MET_data
   end type gosat_instrument
 
   contains
@@ -135,7 +135,208 @@ module gosat_mod
 
   end subroutine gosat_scan_l1b_file
 
+  !> @brief Read the whole sounding ID array
+  !> @param l1b_file_id HDF File ID of the L1B file
+  !> @param sounding_ids Sounding ID array (fp, frame)
+  subroutine gosat_read_sounding_ids(l1b_file_id, sounding_ids)
+
+    implicit none
+
+    integer(hid_t), intent(in) :: l1b_file_id
+    integer(8), dimension(:,:), allocatable, intent(out) :: sounding_ids
+
+    character(len=*), parameter :: fname = "oco2_read_sounding_ids"
+    integer(hid_t) :: dset_id, filetype
+    integer(hid_t), dimension(:), allocatable :: dset_dims
+    integer :: hdferr
+
+    call h5dopen_f(l1b_file_id, "/SoundingHeader/sounding_id", dset_id, hdferr)
+    call check_hdf_error(hdferr, fname, "Error opening: /SoundingHeader/sounding_id")
+
+    call get_HDF5_dset_dims(l1b_file_id, "/SoundingHeader/sounding_id", dset_dims)
+
+    ! For GOSAT, we set the footprint dimension (the first) to have one element only!
+    allocate(sounding_ids(1, dset_dims(1)))
+    ! sounding id's are 64bit little endian, but let's figure it out via this
+    ! function anyway
+    call h5dget_type_f(dset_id, filetype, hdferr)
+
+    call h5dread_f(dset_id, filetype, sounding_ids(1,:), dset_dims, hdferr)
+    call check_hdf_error(hdferr, fname, "Error reading in: /SoundingHeader/sounding_id")
+
+  end subroutine gosat_read_sounding_ids
+
+  !> @brief Read the basic meteorological data from the MET file
+  !> @param met_file_id HDF File ID of the MET file
+  !> @param l1b_file_id HDF File ID of the L1B file
+  !> @param observation_mode Observation mode
+  !> @param met_P_levels Pressure levels from MET file (level, footprint, frame)
+  !> @param met_T_profiles Temperature profiles (on p levels) from MET file (level, footprint, frame)
+  !> @param met_SH_profiles Humidity profiles (on p levels) from MET file (level, footprint, frame)
+  !> @param met_psurf Meteorological surface pressure (footprint, frame)
+  subroutine gosat_read_MET_data(met_file_id, l1b_file_id, observation_mode, &
+       met_P_levels, met_T_profiles, met_SH_profiles, met_psurf)
+
+    integer(hid_t), intent(in) :: met_file_id
+    integer(hid_t), intent(in) :: l1b_file_id
+    type(string), intent(in) :: observation_mode
+
+    double precision, allocatable, intent(inout) :: met_T_profiles(:,:,:)
+    double precision, allocatable, intent(inout) :: met_P_levels(:,:,:)
+    double precision, allocatable, intent(inout) :: met_SH_profiles(:,:,:)
+    double precision, allocatable, intent(inout) :: met_psurf(:,:)
+
+    double precision, allocatable :: met_profile_dummy(:,:,:,:)
+    double precision, allocatable :: met_psurf_dummy(:,:,:)
+    
+    logical :: MET_exists, ECMWF_exists
+    character(len=*), parameter :: fname = "gosat_read_MET_data"
+    character(len=999) :: dset_name
+    integer(hsize_t), allocatable :: dset_dims(:)
+    integer :: hdferr
+
+    ! MET data read-in is not required for space-solar observation modes
+
+    ! NOTE
+    ! GOSAT ACOS files have (in Fortran ordering), dimensions like
+    ! (met levels, x, y, scene)
+    ! where x and y might be related to polarization (x=2) and spectral bands (y=3), but
+    ! those are only duplicates for some reason. So we have to read all MET profiles into
+    ! a dummy variable first, and then extract the (:,1,1,:) elements and stick them into
+    ! the (met_levels, 1, scene/frame) arrays. 
+    
+    if (observation_mode == "downlooking") then
+       ! Get the necesary MET data profiles. OCO-like MET data can have either
+       ! /Meteorology or /ECMWF (at least at the time of writing this). So we check
+       ! which one exists (priority given to /Meteorology) and take it from there
+
+       MET_exists = .false.
+       ECMWF_exists = .false.
+
+       call h5lexists_f(met_file_id, "/Meteorology", MET_exists, hdferr)
+       if (.not. MET_exists) then
+          call h5lexists_f(met_file_id, "/ECMWF", ECMWF_exists, hdferr)
+       end if
+
+       ! Let the user know which one we picked.
+       if (MET_exists) then
+          call logger%info(fname, "Taking MET data from /Meteorology")
+       else if (ECMWF_exists) then
+          call logger%info(fname, "Taking MET data from /ECMWF")
+       else if ((.not. MET_exists) .and. (.not. ECMWF_exists)) then
+          ! Uh-oh, neither /Meteorology nor /ECMWF are found in the
+          ! MET file. Can't really go on without MET data.
+          call logger%fatal(fname, "Neither /Meteorology nor /ECMWF exist in MET file.")
+          stop 1
+       end if
+
+       ! Read the complete MET arrays from the corresponding HDF5 fields
+       if (MET_exists) dset_name = "/Meteorology/vector_pressure_levels_met"
+       if (ECMWF_exists) dset_name = "/ECMWF/vector_pressure_levels_ecmwf"
+       call read_DP_hdf_dataset(met_file_id, dset_name, met_profile_dummy, dset_dims)
+       allocate(met_P_levels(dset_dims(1), 1, dset_dims(4)))
+       met_P_levels(:,1,:) = met_profile_dummy(:,1,1,:)
+       deallocate(met_profile_dummy)
+       call logger%trivia(fname, "Finished reading in pressure levels.")
+
+       if (MET_exists) dset_name = "/Meteorology/temperature_profile_met"
+       if (ECMWF_exists) dset_name = "/ECMWF/temperature_profile_ecmwf"
+       call read_DP_hdf_dataset(met_file_id, dset_name, met_profile_dummy, dset_dims)
+       allocate(met_T_profiles(dset_dims(1), 1, dset_dims(4)))
+       met_T_profiles(:,1,:) = met_profile_dummy(:,1,1,:)
+       deallocate(met_profile_dummy)       
+       call logger%trivia(fname, "Finished reading in temperature profiles.")
+
+       if (MET_exists) dset_name = "/Meteorology/specific_humidity_profile_met"
+       if (ECMWF_exists) dset_name = "/ECMWF/specific_humidity_profile_ecmwf"
+       call read_DP_hdf_dataset(met_file_id, dset_name, met_profile_dummy, dset_dims)
+       allocate(met_SH_profiles(dset_dims(1), 1, dset_dims(4)))
+       met_SH_profiles(:,1,:) = met_profile_dummy(:,1,1,:)
+       deallocate(met_profile_dummy)
+       call logger%trivia(fname, "Finished reading in specific humidity profiles.")
+
+       if (MET_exists) dset_name = "/Meteorology/surface_pressure_met"
+       if (ECMWF_exists) dset_name = "/ECMWF/surface_pressure_ecmwf"
+       call read_DP_hdf_dataset(met_file_id, dset_name, met_psurf_dummy, dset_dims)
+       allocate(met_psurf(1, dset_dims(3)))
+       met_psurf(1,:) = met_psurf_dummy(1,1,:)
+       deallocate(met_psurf_dummy)
+       call logger%trivia(fname, "Finished reading in surface pressure.")
+       
+    end if
+
+  end subroutine gosat_read_MET_data
+
+  !> @brief Reads all sounding time strings flags in the L1B file
+  !> @param l1b_file_id HDF File ID of the L1B file
+  !> @param time_strings Sounding time string array (fp, frame)
+  subroutine gosat_read_time_strings(l1b_file_id, time_strings)
+
+    implicit none
+    integer(hid_t), intent(in) :: l1b_file_id
+    character(len=25), dimension(:), allocatable, intent(out) :: time_strings
+    ! OCO-2 time strings have 24 characters!
+    character(len=*), parameter :: fname = "gosat_read_time_strings"
+    integer :: hdferr
+    integer(hid_t) :: dset_id, filetype
+    integer(hid_t), dimension(:), allocatable :: dset_dims
+
+    call h5dopen_f(l1b_file_id, "/SoundingHeader/sounding_time_string", dset_id, hdferr)
+    call check_hdf_error(hdferr, fname, "Error opening: /SoundingHeader/sounding_time_string")
+    call get_HDF5_dset_dims(l1b_file_id, "/SoundingHeader/sounding_time_string", dset_dims)
+
+    ! Difficult to figure out which kind of character-type we have in the HDF
+    ! file, so let's just grab it.
+    call h5dget_type_f(dset_id, filetype, hdferr)
+
+    allocate(time_strings(dset_dims(1)))
+    call h5dread_f(dset_id, filetype, time_strings, dset_dims, hdferr)
+    !call h5dread_f(dset_id, H5T_NATIVE_CHARACTER, time_strings, dset_dims, hdferr)
+    call check_hdf_error(hdferr, fname, "Error reading in: /FrameHeader/frame_time_string")
+
+  end subroutine gosat_read_time_strings
+
+  !> @brief Reads ILS tables for the entire L1B file
+  !> @param l1b_file_id HDF File ID of the L1B file
+  !> @param ils_delta_lambda ILS delta lambda array
+  !> @param ils_relative_response ILS relative response array
+  subroutine gosat_read_ils_data(file_id, ils_delta_lambda, ils_relative_response)
+
+    implicit none
+
+    integer(hid_t), intent(in) :: file_id
+    real, allocatable, intent(inout) :: ils_delta_lambda(:,:,:,:)
+    real, allocatable, intent(inout) :: ils_relative_response(:,:,:,:)
+    ! Output should be (wavelength, pixel, footprint, band)
+    
+    real, allocatable :: ils_delta_lambda_3d(:,:,:)
+    real, allocatable :: ils_relative_response_3d(:,:,:)
+    real, allocatable :: ils_delta_lambda_2d(:,:,:)
+    real, allocatable :: ils_relative_response_2d(:,:,:)
+
+    
+    character(len=*), parameter :: fname = "oco2_read_ils_data(oco2)"
+    integer(hsize_t), dimension(:), allocatable :: dset_dims
+    integer :: hdferr
+    integer :: trunc_min, trunc_max
 
 
+    ! We have to read in the ILSs for all three bands, and unfortunately,
+    ! they are located in different HDF5 fields, and have different dimensions..
+
+
+
+
+    
+
+    call read_SP_hdf_dataset(file_id, "InstrumentHeader/ils_delta_lambda", &
+         ils_delta_lambda, dset_dims)
+    call read_SP_hdf_dataset(file_id, "InstrumentHeader/ils_relative_response", &
+         ils_relative_response, dset_dims)
+
+
+  end subroutine gosat_read_ils_data
+
+  
 
 end module gosat_mod

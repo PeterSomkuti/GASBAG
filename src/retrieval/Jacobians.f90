@@ -9,6 +9,7 @@ module jacobians_mod
   use control_mod
   use instruments_mod, only: generic_instrument
   use oco2_mod
+  use gosat_mod
   use statevector_mod, only: statevector
 
 contains
@@ -149,26 +150,32 @@ contains
        call my_instrument%oco2_calculate_dispersion(dispersion_pert, &
             this_dispersion(:), band, i_fp)
 
-       ! Apply instrument Doppler shift
-       this_dispersion = this_dispersion / (1.0d0 - instrument_doppler)
+    type is (gosat_instrument)
 
-       ! Convolve the perturbed TOA radiance
-       call oco_type_convolution(hires_grid, radiance_calc_work_hi, &
-            ILS_delta_lambda(:,:), &
-            ILS_relative_response(:,l1b_wl_idx_min:l1b_wl_idx_max,i_fp,band), &
-            this_dispersion(l1b_wl_idx_min:l1b_wl_idx_max), radiance_tmp_work, &
-            ILS_success)
-
-       if (.not. ILS_success) then
-          call logger%error(fname, "ILS convolution error.")
-          return
-       end if
-
-       ! Calculate the dispersion jacobian via finite differencing
-       dispersion_jacobian(:) = (radiance_tmp_work - radiance_calc_work) &
-            / CS_win%dispersion_pert(disp_idx)
+       call my_instrument%gosat_calculate_dispersion(dispersion_pert, &
+            this_dispersion(:), band, i_fp)
 
     end select
+
+    ! Apply instrument Doppler shift
+    this_dispersion = this_dispersion / (1.0d0 - instrument_doppler)
+
+    ! Convolve the perturbed TOA radiance
+    call oco_type_convolution(hires_grid, radiance_calc_work_hi, &
+         ILS_delta_lambda(:,:), &
+         ILS_relative_response(:,l1b_wl_idx_min:l1b_wl_idx_max,i_fp,band), &
+         this_dispersion(l1b_wl_idx_min:l1b_wl_idx_max), radiance_tmp_work, &
+         ILS_success)
+
+    if (.not. ILS_success) then
+       call logger%error(fname, "ILS convolution error.")
+       return
+    end if
+
+    ! Calculate the dispersion jacobian via finite differencing
+    dispersion_jacobian(:) = (radiance_tmp_work - radiance_calc_work) &
+         / CS_win%dispersion_pert(disp_idx)
+
 
   end subroutine calculate_dispersion_jacobian
 

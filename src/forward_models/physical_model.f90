@@ -410,8 +410,8 @@ contains
           end do
        end do
        ! End OCO-2 type
-       
-    type is (gosat_instrument)    
+
+    type is (gosat_instrument)
 
        call my_instrument%gosat_read_MET_data(met_file_id, l1b_file_id, &
             CS%algorithm%observation_mode, &
@@ -432,10 +432,12 @@ contains
        ! Read the ILS
        call my_instrument%gosat_read_ils_data(l1b_file_id, ils_delta_lambda, &
             ils_relative_response)
-          
-       read(*,*)
+       ! Read dispersion coefs
+       call my_instrument%gosat_read_l1b_dispersion(l1b_file_id, dispersion_coefs)
+       ! Read quality flags
+       call my_instrument%gosat_read_sounding_qual_flag(l1b_file_id, sounding_qual_flag)
+       ! Create the dispersion arrays..
 
-       
     end select
 
     ! We can also read in the aerosol data right here, as they are the same for
@@ -581,8 +583,6 @@ contains
 
           end if
 
-
-
        end if
 
        ! The currently used band / spectrometer number
@@ -631,6 +631,23 @@ contains
              call my_instrument%oco2_read_spike_filter(l1b_file_id, spike_list, band)
           end if
 
+       type is (gosat_instrument)
+
+          ! Read in the measurement geometries - per band
+          call my_instrument%gosat_read_sounding_geometry(l1b_file_id, band, &
+               CS%general%N_fp, CS%general%N_frame, CS%algorithm%observation_mode, &
+               SZA, SAA, VZA, VAA)
+
+          ! Read in the measurement location
+          call my_instrument%gosat_read_sounding_location(l1b_file_id, band, &
+               CS%general%N_fp, CS%general%N_frame, CS%algorithm%observation_mode, &
+               lon, lat, altitude, relative_velocity, relative_solar_velocity)
+
+          ! Manually set the Stokes coefs for GOSAT
+          allocate(stokes_coef(4, CS%general%N_fp, CS%general%N_frame))
+          stokes_coef(:,:,:) = 0.0
+          stokes_coef(1,:,:) = 1.0
+
        end select
 
        ! Find the smallest and largest delta-lambda values for all ILSs
@@ -640,7 +657,7 @@ contains
 
        ! This is the amount by which we have to pad the hi-resolution grid in order to
        ! allow for ILS protrusion. (and add small percentage to be on the safe side)
-       hires_pad = (ils_max_wl - ils_min_wl) * 1.025d0
+       hires_pad = (ils_max_wl - ils_min_wl) * 1.005d0
 
        ! TODO:
        ! Add an option here to use the native spectroscopy spacing. If we undersample
@@ -689,12 +706,23 @@ contains
                CS%window(i_win)%wl_max + hires_pad)
 
        else if (CS%algorithm%solar_type == "oco_hdf") then
+
           call read_oco_hdf_solar_spectrum(CS%algorithm%solar_file%chars(), &
                band, &
                solar_spectrum, &
                solar_continuum_from_hdf, &
                CS%window(i_win)%wl_min - hires_pad, &
                CS%window(i_win)%wl_max + hires_pad)
+
+
+          ! The solar continuum is in units of ph/s/m2/um, but if we are doing GOSAT
+          ! retrievals, we must convert to appropriate units of W/m2/um
+          solar_continuum_from_hdf(:,2) = solar_continuum_from_hdf(:,2) * &
+               SPEED_OF_LIGHT / solar_continuum_from_hdf(:,1) * PLANCK_CONST
+
+
+
+
        else
           call logger%fatal(fname, "Sorry, solar model type " &
                // CS%algorithm%solar_type%chars() &
@@ -804,7 +832,7 @@ contains
           frame_skip = 1
           frame_stop = 1
        else
-          frame_start = 1
+          frame_start = 345
           frame_skip = CS%window(i_win)%frame_skip
           frame_stop = num_frames
        end if
@@ -1459,6 +1487,18 @@ contains
                CS%general%N_spec(band), &
                radiance_l1b)
        end if
+
+    type is (gosat_instrument)
+
+       ! Read the L1B spectrum for this one measurement in normal mode!
+       call my_instrument%gosat_read_one_spectrum( &
+            l1b_file_id, &
+            i_fr, &
+            i_fp, &
+            band, &
+            CS%general%N_spec(band), &
+            radiance_l1b)
+
     end select
 
 
@@ -1476,6 +1516,11 @@ contains
        call my_instrument%oco2_convert_time_string_to_date(&
             frame_time_strings(i_fr), &
             scn%date, success_time_convert)
+    type is (gosat_instrument)
+       ! Convert the date-time-string object in the L1B to a date-time-object "date"
+       call my_instrument%gosat_convert_time_string_to_date(&
+            frame_time_strings(i_fr), &
+            scn%date, success_time_convert)
     end select
 
     ! If extraction of the date-time fails, abort and return. Date and time is
@@ -1484,6 +1529,7 @@ contains
        call logger%error(fname, "Time string conversion error!")
        return
     end if
+
 
 
     ! Calculate the day of the year into a full fractional value
@@ -1685,40 +1731,37 @@ contains
 
     else
 
-       select type(my_instrument)
-       type is (oco2_instrument)
+       allocate(solar_irrad(N_hires))
 
-          allocate(solar_irrad(N_hires))
+       if (CS%algorithm%solar_type == "toon") then
+          ! Allocate Solar continuum (irradiance) array. We do this here already,
+          ! since it's handy to have it for estimating the albedo
 
-          if (CS%algorithm%solar_type == "toon") then
-             ! Allocate Solar continuum (irradiance) array. We do this here already,
-             ! since it's handy to have it for estimating the albedo
+          call calculate_solar_planck_function(6500.0d0, solar_dist, &
+               solar_spectrum_regular(:,1), solar_irrad)
 
-             call calculate_solar_planck_function(6500.0d0, solar_dist, &
-                  solar_spectrum_regular(:,1), solar_irrad)
+       else if (CS%algorithm%solar_type == "oco_hdf") then
+          ! The OCO-HDF-type spectrum needs to be first re-gridded here
+          call pwl_value_1d_v2( &
+               N_solar, &
+               solar_continuum_from_hdf(:,1), solar_continuum_from_hdf(:,2), &
+               N_hires, &
+               solar_spectrum_regular(:,1), solar_irrad(:))
 
-          else if (CS%algorithm%solar_type == "oco_hdf") then
-             ! The OCO-HDF-type spectrum needs to be first re-gridded here
-             call pwl_value_1d_v2( &
-                  N_solar, &
-                  solar_continuum_from_hdf(:,1), solar_continuum_from_hdf(:,2), &
-                  N_hires, &
-                  solar_spectrum_regular(:,1), solar_irrad(:))
-
-             solar_irrad(:) = solar_irrad(:) / ((solar_dist / AU_UNIT )** 2)
+          solar_irrad(:) = solar_irrad(:) / ((solar_dist / AU_UNIT )** 2)
 
 
-          else
-             call logger%error(fname, "Solar type: " // CS%algorithm%solar_type%chars() // "is unknown.")
-          end if
+       else
+          call logger%error(fname, "Solar type: " // CS%algorithm%solar_type%chars() // "is unknown.")
+       end if
 
-          ! Otherwise, if we use an OCO/HDF-like solar spectrum, that already
-          ! comes with its own irradiance
-          ! Also take that into account Stokes coef of instrument for the
-          ! incoming solar irradiance
-          albedo_apriori = PI * maxval(radiance_l1b) / &
-               (maxval(solar_irrad) * scn%mu0) / stokes_coef(1, i_fp, i_fr)
-       end select
+       ! Otherwise, if we use an OCO/HDF-like solar spectrum, that already
+       ! comes with its own irradiance
+       ! Also take that into account Stokes coef of instrument for the
+       ! incoming solar irradiance
+       albedo_apriori = PI * maxval(radiance_l1b) / &
+            (maxval(solar_irrad) * scn%mu0) / stokes_coef(1, i_fp, i_fr)
+
     end if
 
     ! XRTM will NOT allow an unphysical albedo, so might as well just quit here
@@ -2494,7 +2537,7 @@ contains
 
           ! ----------------------------------------------------------
           ! Rayleigh optical depth calculations are done here as well,
-          ! and reside in a matrix for all wavelengths and layers
+          ! and reside in a matrix for all  and layers
           ! The depolarization factors depend on wavelength only
           ! ----------------------------------------------------------
 
@@ -2582,6 +2625,9 @@ contains
        type is (oco2_instrument)
           call my_instrument%oco2_calculate_dispersion(this_dispersion_coefs, &
                this_dispersion(:), band, i_fp)
+       type is (gosat_instrument)
+          call my_instrument%gosat_calculate_dispersion(this_dispersion_coefs, &
+               this_dispersion(:), band, i_fp)
        end select
 
        ! Stretch the (total) dispersion according to the instrument doppler shift
@@ -2617,6 +2663,9 @@ contains
        select type(my_instrument)
        type is (oco2_instrument)
           call my_instrument%oco2_check_radiance_valid(l1b_file_id, radiance_l1b, &
+               l1b_wl_idx_min, l1b_wl_idx_max, radiance_OK)
+       type is (gosat_instrument)
+          call my_instrument%gosat_check_radiance_valid(l1b_file_id, radiance_l1b, &
                l1b_wl_idx_min, l1b_wl_idx_max, radiance_OK)
        end select
 
@@ -3000,6 +3049,9 @@ contains
 
 
           end if
+       type is (gosat_instrument)
+
+          noise_work(:) = 1e-10
 
        end select
 
@@ -3094,15 +3146,19 @@ contains
 
        cpu_conv_start = get_cpu_time()
 
-       select type(my_instrument)
-       type is (oco2_instrument)
+       !select type(my_instrument)
+       !type is (oco2_instrument)
+
 
           ! Convolution of the TOA radiances
           call logger%debug(fname, "Convolving TOA radiances.")
-          call oco_type_convolution(scn%op%wl, radiance_calc_work_hi, &
+          call oco_type_convolution(&
+               scn%op%wl,&
+               radiance_calc_work_hi, &
                this_ILS_delta_lambda(:,:), &
                ils_relative_response(:,l1b_wl_idx_min:l1b_wl_idx_max,i_fp,band), &
-               this_dispersion(l1b_wl_idx_min:l1b_wl_idx_max), radiance_calc_work, &
+               this_dispersion(l1b_wl_idx_min:l1b_wl_idx_max), &
+               radiance_calc_work, &
                ILS_success)
 
           if (.not. ILS_success) then
@@ -3154,7 +3210,7 @@ contains
              end if
 
           end do
-       end select
+       !end select
 
        !---------------------------------------------------------------------
        ! JACOBIAN CALCULATIONS - FOR SPECTRA AFTER CONVOLUTION

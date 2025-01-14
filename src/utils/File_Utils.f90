@@ -33,7 +33,9 @@ module file_utils_mod
 
   !> Interface for reading single precision (real) arrays from an HDF file
   interface read_SP_hdf_dataset
+     module procedure read_1D_SP_hdf_dataset
      module procedure read_2D_SP_hdf_dataset
+     module procedure read_3D_SP_hdf_dataset
      module procedure read_4D_SP_hdf_dataset
      module procedure read_5D_SP_hdf_dataset
   end interface read_SP_hdf_dataset
@@ -45,6 +47,7 @@ module file_utils_mod
 
   !> Interface for reading integer arrays from an HDF file
   interface read_INT_hdf_dataset
+     module procedure read_1D_INT_hdf_dataset
      module procedure read_2D_INT_hdf_dataset
      module procedure read_3D_INT_hdf_dataset
   end interface read_INT_hdf_dataset
@@ -183,6 +186,42 @@ contains
 
   end subroutine write_2D_INT_hdf_dataset
 
+  subroutine read_1D_INT_hdf_dataset(file_id, dset_name, array, dset_dims)
+
+    integer(hid_t), intent(in) :: file_id
+    character(len=*), intent(in) :: dset_name
+    integer, dimension(:), allocatable, intent(inout) :: array
+    integer(hsize_t), dimension(:), allocatable, intent(inout) :: dset_dims
+
+    integer :: i
+    integer :: hdferr
+    integer(hid_t) :: dset_id
+    character(len=*), parameter :: fname = "read_1D_INT_dataset"
+
+    if (allocated(array)) deallocate(array)
+
+    call get_HDF5_dset_dims(file_id, trim(dset_name), dset_dims)
+    allocate(array(dset_dims(1)))
+
+    hdferr = -1
+    i = 1
+    do while ((hdferr < 0) .and. (i <= MAX_HDF_ATTEMPTS))
+       call h5dopen_f(file_id, trim(dset_name), dset_id, hdferr)
+       i = i + 1
+       if (hdferr < 0) then
+          call sleep(3)
+       else
+          exit
+       end if
+    end do
+
+    call check_hdf_error(hdferr, fname, "Error. Could not open " // trim(dset_name))
+
+    call h5dread_f(dset_id, H5T_NATIVE_INTEGER, array, dset_dims, hdferr)
+    call check_hdf_error(hdferr, fname, "Error. Could not read " // trim(dset_name))
+
+  end subroutine read_1D_INT_hdf_dataset
+
 
   subroutine read_2D_INT_hdf_dataset(file_id, dset_name, array, dset_dims)
 
@@ -230,7 +269,7 @@ contains
     integer :: i
     integer :: hdferr
     integer(hid_t) :: dset_id
-    character(len=*), parameter :: fname = "read_3D_DP_dataset"
+    character(len=*), parameter :: fname = "read_3D_INT_dataset"
 
     if (allocated(array)) deallocate(array)
 
@@ -389,6 +428,43 @@ contains
     call check_hdf_error(hdferr, fname, "Error. Could not read " // trim(dset_name))
 
   end subroutine read_4D_SP_hdf_dataset
+
+  subroutine read_3D_SP_hdf_dataset(file_id, dset_name, array, dset_dims)
+
+    integer(hid_t), intent(in) :: file_id
+    character(len=*), intent(in) :: dset_name
+    real, dimension(:,:,:), allocatable, intent(inout) :: array
+    integer(hsize_t), dimension(:), allocatable, intent(inout) :: dset_dims
+
+    integer :: i
+    integer :: hdferr
+    integer(hid_t) :: dset_id
+    character(len=*), parameter :: fname = "read_3D_SP_dataset"
+
+    if (allocated(array)) deallocate(array)
+
+    call get_HDF5_dset_dims(file_id, trim(dset_name), dset_dims)
+    allocate(array(dset_dims(1), dset_dims(2), dset_dims(3)))
+
+    hdferr = -1
+    i = 1
+    do while ((hdferr < 0) .and. (i <= MAX_HDF_ATTEMPTS))
+       call h5dopen_f(file_id, trim(dset_name), dset_id, hdferr)
+       i = i + 1
+       if (hdferr < 0) then
+          call sleep(3)
+       else
+          exit
+       end if
+    end do
+
+    call check_hdf_error(hdferr, fname, "Error. Could not open " // trim(dset_name))
+
+    call h5dread_f(dset_id, H5T_NATIVE_REAL, array, dset_dims, hdferr)
+    call check_hdf_error(hdferr, fname, "Error. Could not read " // trim(dset_name))
+
+  end subroutine read_3D_SP_hdf_dataset
+
 
   subroutine read_4D_DP_hdf_dataset(file_id, dset_name, array, dset_dims)
 
@@ -606,6 +682,49 @@ contains
     call check_hdf_error(hdferr, fname, "Error. Could not read " // trim(dset_name))
 
   end subroutine read_1D_DP_hdf_dataset
+
+  subroutine read_1D_SP_hdf_dataset(file_id, dset_name, array, dset_dims)
+
+    integer(hid_t), intent(in) :: file_id
+    character(len=*), intent(in) :: dset_name
+    real, dimension(:), allocatable, intent(inout) :: array
+    integer(hsize_t), dimension(:), allocatable, intent(inout) :: dset_dims
+
+    integer :: i
+    integer :: hdferr
+    integer(hid_t) :: dset_id
+    character(len=999) :: tmp_str
+    character(len=*), parameter :: fname = "read_1D_SP_dataset"
+
+    if (allocated(array)) deallocate(array)
+
+    call get_HDF5_dset_dims(file_id, trim(dset_name), dset_dims)
+
+    if (size(dset_dims) /= 1) then
+       write(tmp_str, '(A, G0.1)') "Error reading " // trim(dset_name) &
+            // ". Expected 1 dimension, but got: ", size(dset_dims)
+       call logger%fatal(fname, trim(tmp_str))
+       stop 1
+    end if
+
+    allocate(array(dset_dims(1)))
+    hdferr = -1
+    i = 1
+    do while ((hdferr < 0) .and. (i <= MAX_HDF_ATTEMPTS))
+       call h5dopen_f(file_id, trim(dset_name), dset_id, hdferr)
+       i = i + 1
+       if (hdferr < 0) then
+          call sleep(3)
+       else
+          exit
+       end if
+    end do
+    call check_hdf_error(hdferr, fname, "Error. Could not open " // trim(dset_name))
+
+    call h5dread_f(dset_id, H5T_NATIVE_REAL, array, dset_dims, hdferr)
+    call check_hdf_error(hdferr, fname, "Error. Could not read " // trim(dset_name))
+
+  end subroutine read_1D_SP_hdf_dataset
 
 
   subroutine write_2D_DP_hdf_dataset(file_id, dset_name, array, dims, fill_value)

@@ -654,4 +654,37 @@ contains
   end subroutine combsort
 
 
+  function nanmean(x)
+
+    implicit none
+    double precision, intent(inout) :: x(:)
+    double precision :: nanmean
+    double precision :: N
+    integer :: i
+
+    nanmean = 0
+    N = 0
+
+    do i = 1, size(x)
+       if (IEEE_IS_NAN(x(i))) then
+          continue
+       else
+          N = N + 1
+          nanmean = nanmean + x(i)
+       end if
+
+    end do
+
+    ! Return
+    if (N == 0) then
+       nanmean = IEEE_VALUE(1D0, IEEE_QUIET_NAN)
+    else
+
+       nanmean = nanmean / N
+
+    end if
+
+  end function nanmean
+
+
 end module math_utils_mod

@@ -28,7 +28,7 @@ module gosat_mod
     procedure, nopass :: gosat_scan_l1b_file
 
     procedure, nopass :: gosat_calculate_dispersion
-    !procedure, nopass :: calculate_noise
+    procedure, nopass :: gosat_calculate_noise
     procedure, nopass :: gosat_check_radiance_valid
     procedure, nopass :: gosat_convert_time_string_to_date
 
@@ -46,6 +46,8 @@ module gosat_mod
     !procedure, nopass :: read_spike_filter
     !procedure, nopass :: read_stokes_coef
     procedure, nopass :: gosat_read_MET_data
+    procedure, nopass :: gosat_read_cnv
+    procedure, nopass :: gosat_read_gain_mode
   end type gosat_instrument
 
   contains
@@ -554,7 +556,7 @@ module gosat_mod
 
     integer(hsize_t), allocatable :: dset_dims(:)
     character(len=*), parameter :: fname = "gosat_read_l1b_dispersion"
-    integer, parameter :: Npoly = 5
+    integer, parameter :: Npoly = 3
     double precision :: coeffs(3,2)
     type(string) :: band_str(3)
     integer :: band, num_pixel
@@ -571,15 +573,15 @@ module gosat_mod
 
     coeffs(1,1) = 12899.80850747
     coeffs(1,2) = 0.19949289
-    coeffs(1,1) = coeffs(1,1) - 2 * coeffs(1,2)
+    coeffs(1,1) = coeffs(1,1) - 4 * coeffs(1,2) !UNCLEAR WHY I NEED THIS
 
     coeffs(2,1) = 5799.85668369
     coeffs(2,2) = 0.19949289
-    coeffs(2,1) = coeffs(2,1) - 2 * coeffs(2,2)
+    coeffs(2,1) = coeffs(2,1) - 2.5 * coeffs(2,2) !UNCLEAR WHY I NEED THIS
 
     coeffs(3,1) = 4799.99833751
     coeffs(3,2) = 0.19949289
-    coeffs(3,1) = coeffs(3,1) - 8 * coeffs(3,2)
+    coeffs(3,1) = coeffs(3,1) - coeffs(3,2) !UNCLEAR WHY I NEED THIS
 
     ! GOSAT-mode translates the spectra into wavelength space, so the 2-coefficient
     ! linear dispersion in wavenumbers will turn into a X-coefficient non-linear
@@ -604,8 +606,10 @@ module gosat_mod
           wn_grid(i) = coeffs(band,1) + i * coeffs(band,2)
           wl_grid(i) = 1d4 / wn_grid(i)
        end do
+
        ! Flip wavelength grid
        wl_grid(:) = wl_grid(num_pixel:1:-1)
+       wn_grid(:) = wn_grid(num_pixel:1:-1)
 
        ! Fit coefficients to wavelength grid..
        if (allocated(adata)) deallocate(adata)
@@ -617,10 +621,12 @@ module gosat_mod
        adata(:,:) = 0
        bdata(:,:) = 0
 
+       ! Feed the work matrices..
        do i = 1, num_pixel
           bdata(i,1) = wl_grid(i)
-          do j = 0, Npoly - 1
-             adata(i,j+1) = (i-1) ** j ! We fit 0 or (1?)-based dispersion
+          adata(i,1) = 1
+          do j = 1, Npoly - 1
+             adata(i,j+1) = DBLE(i) ** j ! We fit 1-based dispersion
           end do
        end do
 
@@ -997,6 +1003,174 @@ module gosat_mod
     end do
 
   end subroutine gosat_calculate_dispersion
+
+
+
+  subroutine gosat_read_gain_mode(l1b_file_id, gain)
+    integer(hid_t), intent(in) :: l1b_file_id
+    integer, allocatable, intent(inout):: gain(:)
+
+    character(len=*), parameter :: fname = "gosat_read_gain_mode"
+    character(len=6), dimension(:,:), allocatable :: tmp_array2d
+    character(len=999) :: dset_name
+    integer :: hdferr
+    integer(hid_t) :: dset_id, filetype
+    integer(hsize_t), dimension(:), allocatable :: dset_dims
+    integer :: i
+
+
+    call h5dopen_f(l1b_file_id, "/SoundingHeader/gain_swir", dset_id, hdferr)
+    call check_hdf_error(hdferr, fname, "Error opening: /SoundingHeader/gain_swir")
+    call get_HDF5_dset_dims(l1b_file_id, "/SoundingHeader/gain_swir", dset_dims)
+
+    ! Difficult to figure out which kind of character-type we have in the HDF
+    ! file, so let's just grab it.
+    call h5dget_type_f(dset_id, filetype, hdferr)
+    allocate(tmp_array2d(dset_dims(1), dset_dims(2)))
+
+    call h5dread_f(dset_id, filetype, tmp_array2d, dset_dims, hdferr)
+    call check_hdf_error(hdferr, fname, "Error reading in: /SoundingHeader/gain_swir")
+
+    if (allocated(gain)) deallocate(gain)
+    allocate(gain(dset_dims(2)))
+    gain(:) = 0
+
+    ! Assign gain mode: M will be 1, H will be 2
+    do i = 1, dset_dims(2)
+       if (tmp_array2d(1,i)(1:1) == "M") then
+          gain(i) = 1
+       else if (tmp_array2d(1,i)(1:1) == "H") then
+          gain(i) = 2
+       end if
+    end do
+
+  end subroutine gosat_read_gain_mode
+
+
+  !> @brief Read the CNV coefficients needed for noise calculation
+  !> @param l1b_file_id HDF file id for L1B file
+  !> @param band Band number
+  !> @param N_frame number of frames in orbit
+  !> @param N_spec number of spectral elements for this band
+  !> @param cnv_coefs Array to hold CNV coefs
+  subroutine gosat_read_cnv(l1b_file_id, band, N_frame, N_spec, cnv_coefs)
+
+    implicit none
+
+    integer(hid_t), intent(in) :: l1b_file_id
+    integer, intent(in) :: band
+    integer, intent(in) :: N_frame
+    integer, intent(in) :: N_spec
+    double precision, allocatable, intent(inout) :: cnv_coefs(:,:,:,:)
+
+    integer(hsize_t), dimension(:), allocatable :: dset_dims
+    real, dimension(:,:,:), allocatable :: tmp_array3d
+    real, dimension(:,:), allocatable :: noise_coefs
+
+    character(len=999) :: dset_name_medium, dset_name_high, dset_name_noise
+    integer(hid_t) :: dset_id, dtype
+    integer :: hdferr
+    integer :: i,j,k
+
+    if (allocated(cnv_coefs)) deallocate(cnv_coefs)
+
+    ! pixels, P=1 or S=2, frames, gain mode M=1 or H=2
+
+    allocate(cnv_coefs(N_spec, 2, N_frame, 2))
+    cnv_coefs(:,:,:,:) = 1e-10
+
+    if (band == 1) then
+       dset_name_medium = "/InstrumentHeader/cnv_coef_medgain_o2"
+       dset_name_high = "/InstrumentHeader/cnv_coef_highgain_o2"
+       dset_name_noise = "/SoundingSpectra/noise_o2_l1b"
+    else if (band == 2) then
+       dset_name_medium = "/InstrumentHeader/cnv_coef_medgain_weak_co2"
+       dset_name_high = "/InstrumentHeader/cnv_coef_highgain_weak_co2"
+       dset_name_noise = "/SoundingSpectra/noise_weak_co2_l1b"
+    else if (band == 3) then
+       dset_name_medium = "/InstrumentHeader/cnv_coef_medgain_strong_co2"
+       dset_name_high = "/InstrumentHeader/cnv_coef_highgain_strong_co2"
+       dset_name_noise = "/SoundingSpectra/noise_strong_co2_l1b"
+    end if
+
+    ! CAUTION!!!
+    ! CNV coefficients and noise values in L1B file are single precision..
+
+    ! Read noise coeffs
+    call get_HDF5_dset_dims(l1b_file_id, trim(dset_name_noise), dset_dims)
+    call h5dopen_f(l1b_file_id, trim(dset_name_noise), dset_id, hdferr)
+    call h5dget_type_f(dset_id, dtype, hdferr)
+    allocate(noise_coefs(dset_dims(1), dset_dims(2)))
+    call h5dread_f(dset_id, dtype, noise_coefs, dset_dims, hdferr)
+
+    ! Read Meidum gain
+
+    call get_HDF5_dset_dims(l1b_file_id, trim(dset_name_medium), dset_dims)
+    call h5dopen_f(l1b_file_id, trim(dset_name_medium), dset_id, hdferr)
+    call h5dget_type_f(dset_id, dtype, hdferr)
+
+    allocate(tmp_array3d(dset_dims(1), dset_dims(2), dset_dims(3)))
+    call h5dread_f(dset_id, dtype, tmp_array3d, dset_dims, hdferr)
+    cnv_coefs(:,:,:,1) = tmp_array3d(:,:,:)
+    deallocate(tmp_array3d)
+
+    ! Read gain
+    call get_HDF5_dset_dims(l1b_file_id, trim(dset_name_high), dset_dims)
+    call h5dopen_f(l1b_file_id, trim(dset_name_high), dset_id, hdferr)
+    call h5dget_type_f(dset_id, dtype, hdferr)
+
+    allocate(tmp_array3d(dset_dims(1), dset_dims(2), dset_dims(3)))
+    call h5dread_f(dset_id, dtype, tmp_array3d, dset_dims, hdferr)
+    cnv_coefs(:,:,:,2) = tmp_array3d(:,:,:)
+    deallocate(tmp_array3d)
+
+    ! NOTE
+    ! The noise calculation is:
+    ! noise = SoundingSpectra/noise_{bandname}_l1b * InstrumentHeader/cnv_coef_{gain}_{bandname}
+    ! where {bandname} = o2, weak_co2, strong_co2 and {gain} = medgain, highgain.
+    ! Here, we multiply the noise_{bandname}_l1 values into the cnv coefficients, so that the
+    ! `cnv_coefs` array can be used to calculate the per-pixel noise later on.
+
+    do i = 1, size(cnv_coefs, 1) ! loop over pixels
+       do j = 1, size(cnv_coefs, 3) ! loop over frames/scenes
+          do k = 1, 2 ! polarization P,S
+             cnv_coefs(i,k,j,1) = cnv_coefs(i,k,j,1) * noise_coefs(1,j) ! med gain
+             cnv_coefs(i,k,j,2) = cnv_coefs(i,k,j,2) * noise_coefs(2,j) ! high gain
+          end do
+       end do
+    end do
+
+
+  end subroutine gosat_read_cnv
+
+
+  subroutine gosat_calculate_noise( &
+       cnv_coefs, &
+       i_fr, &
+       idx_start, &
+       gain, &
+       noise &
+    )
+
+    double precision, allocatable, intent(in) :: cnv_coefs(:,:,:,:)
+    integer, intent(in) :: i_fr
+    integer, intent(in) :: idx_start
+    integer, intent(in) :: gain(:)
+    double precision, intent(inout) :: noise(:)
+    integer :: i
+
+    do i = 1, size(noise)
+
+       noise(i) = 0.5 * sqrt( &
+            cnv_coefs(i + idx_start - 1, 1, i_fr, gain(i_fr))**2 + & ! P-pol
+            cnv_coefs(i + idx_start - 1, 2, i_fr, gain(i_fr))**2 & ! S-pol
+            )
+
+    end do
+
+  end subroutine gosat_calculate_noise
+
+
 
 
 end module gosat_mod

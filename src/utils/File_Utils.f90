@@ -217,7 +217,7 @@ contains
 
     call check_hdf_error(hdferr, fname, "Error. Could not open " // trim(dset_name))
 
-    call h5dread_f(dset_id, H5T_NATIVE_INTEGER, array, dset_dims, hdferr)
+    call h5dread_f(dset_id, H5T_NATIVE_REAL, array, dset_dims, hdferr)
     call check_hdf_error(hdferr, fname, "Error. Could not read " // trim(dset_name))
 
   end subroutine read_1D_INT_hdf_dataset
@@ -436,6 +436,7 @@ contains
     real, dimension(:,:,:), allocatable, intent(inout) :: array
     integer(hsize_t), dimension(:), allocatable, intent(inout) :: dset_dims
 
+    integer(hid_t) :: dtype, native_dtype
     integer :: i
     integer :: hdferr
     integer(hid_t) :: dset_id
@@ -460,7 +461,11 @@ contains
 
     call check_hdf_error(hdferr, fname, "Error. Could not open " // trim(dset_name))
 
+    call h5dget_type_f(dset_id, dtype, hdferr)
+    call h5tget_native_type_f(dtype, H5T_DIR_ASCEND_F, native_dtype, hdferr)
+
     call h5dread_f(dset_id, H5T_NATIVE_REAL, array, dset_dims, hdferr)
+
     call check_hdf_error(hdferr, fname, "Error. Could not read " // trim(dset_name))
 
   end subroutine read_3D_SP_hdf_dataset

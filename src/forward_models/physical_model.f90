@@ -98,10 +98,14 @@ module physical_model_mod
   !> ILS amplitude, shape: (wl, pixel, footprint, band)
   real, allocatable :: ils_relative_response(:,:,:,:)
 
+  !> L1B gain mode (for GOSAT): we choose gain = 1 means "M", gain = 2 means "H"
+  integer, allocatable :: gain(:)
   !> L1B dispersion coefficients (pixel, footprint, band)
   double precision, allocatable :: dispersion_coefs(:,:,:)
   !> L1B SNR coefficients needed for noise calculation (coefficient, pixel, footprint, band)
   double precision, allocatable :: snr_coefs(:,:,:,:)
+  !> L1B CNV coefficients needed for noise calculation for GOSAT (pixel, P or S, frame, gain .. 1=medium, 2=high)
+  double precision, allocatable :: cnv_coefs(:,:,:,:)
   !> L1B Stokes coefficients
   double precision, allocatable :: stokes_coef(:,:,:)
   !> List of 'bad'-flagged detector pixels
@@ -436,7 +440,27 @@ contains
        call my_instrument%gosat_read_l1b_dispersion(l1b_file_id, dispersion_coefs)
        ! Read quality flags
        call my_instrument%gosat_read_sounding_qual_flag(l1b_file_id, sounding_qual_flag)
-       ! Create the dispersion arrays..
+       ! Read gain mode
+       call my_instrument%gosat_read_gain_mode(l1b_file_id, gain)
+
+       ! Grab the number of spectral pixels in this band - we need to grab the largest value
+       ! of all bands here. TODO: This will cause problems if we have different number of
+       ! pixels for the different bands!
+       num_pixel = 0
+       do band=1, num_band
+          if (CS%general%N_spec(band) > num_pixel) then
+             num_pixel = CS%general%N_spec(band)
+          end if
+       end do
+       allocate(dispersion(num_pixel, num_fp, num_band))
+
+       do band=1, num_band
+          do i_fp=1, num_fp
+             call my_instrument%gosat_calculate_dispersion(dispersion_coefs(:, i_fp, &
+                  band), dispersion(:, i_fp, band), band, i_fp)
+          end do
+       end do
+
 
     end select
 
@@ -648,6 +672,14 @@ contains
           stokes_coef(:,:,:) = 0.0
           stokes_coef(1,:,:) = 1.0
 
+          ! Read in the band-dependent noise coefficients (CNV)
+          call my_instrument%gosat_read_cnv(l1b_file_id, &
+               band, &
+               CS%general%N_frame, &
+               CS%general%N_spec(band), &
+               cnv_coefs &
+          )
+
        end select
 
        ! Find the smallest and largest delta-lambda values for all ILSs
@@ -719,9 +751,6 @@ contains
           ! retrievals, we must convert to appropriate units of W/m2/um
           solar_continuum_from_hdf(:,2) = solar_continuum_from_hdf(:,2) * &
                SPEED_OF_LIGHT / solar_continuum_from_hdf(:,1) * PLANCK_CONST
-
-
-
 
        else
           call logger%fatal(fname, "Sorry, solar model type " &
@@ -832,7 +861,7 @@ contains
           frame_skip = 1
           frame_stop = 1
        else
-          frame_start = 345
+          frame_start = 1
           frame_skip = CS%window(i_win)%frame_skip
           frame_stop = num_frames
        end if
@@ -872,7 +901,7 @@ contains
        ! only one thread at a time is accessing and reading from the HDF5 file.
        ! (notably: reading spectra, writing to a logfile)
 
-       !frame_start = 1
+       !frame_start = 300
        !frame_start = 3225
        !frame_stop = 50
 
@@ -895,7 +924,6 @@ contains
 
        do i_fr=frame_start, frame_stop, frame_skip
           do i_fp=1, num_fp !, CS%window(i_win)%footprint_skip
-
 
              cpu_time_start = get_cpu_time()
 
@@ -1589,7 +1617,8 @@ contains
 
        allocate(scale_first_guess(size(CS_win%smart_scale_first_guess_wl_in)))
 
-       call estimate_first_guess_scale_factor(dispersion(:, i_fp, band), &
+       call estimate_first_guess_scale_factor(&
+            dispersion(:, i_fp, band), &
             radiance_l1b, &
             CS_win%smart_scale_first_guess_wl_in(:), &
             CS_win%smart_scale_first_guess_wl_out(:), &
@@ -1677,6 +1706,7 @@ contains
 
     ! Allocate ZLO radiance
     allocate(this_zlo_radiance(N_spec_hi))
+    this_zlo_radiance(:) = 0.0d0
 
     ! Output-resolution K is allocated within the loop, as the
     ! number of pixels might change, while the hi-res K stays the same
@@ -1909,7 +1939,16 @@ contains
        call logger%debug(fname, "Inserting gas scale factor priors")
        do i = 1, SV%num_gas
           if (CS_win%gas_retrieve_scale(sv%gas_idx_lookup(i))) then
-             SV%svap(SV%idx_gas(i,1)) = mean(scale_first_guess(:))
+             ! Smart guesses can be NaNs, so let's do a mean that ignores them
+
+             SV%svap(SV%idx_gas(i,1)) = nanmean(scale_first_guess(:))
+             ! And in case all of them are
+             if (IEEE_IS_NAN(SV%svap(SV%idx_gas(i,1)))) then
+                SV%svap(SV%idx_gas(i,1)) = 1.0
+             end if
+             if (SV%svap(SV%idx_gas(i,1)) < 1e-3) then
+                SV%svap(SV%idx_gas(i,1)) = 1.0
+             end if
           end if
        end do
     end if
@@ -3051,7 +3090,19 @@ contains
           end if
        type is (gosat_instrument)
 
-          noise_work(:) = 1e-10
+          ! Calculate noise equiv. radiance for GOSAT using the
+          ! CNVs for the full detector range..
+          call my_instrument%gosat_calculate_noise(&
+               cnv_coefs, &
+               i_fr, &
+               l1b_wl_idx_min, &
+               gain, &
+               noise_work &
+               )
+
+          !write(*,*) noise_work(100:200)
+
+          !noise_work(:) = 1e-8
 
        end select
 

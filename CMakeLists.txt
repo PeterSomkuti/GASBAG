@@ -89,8 +89,8 @@ if(CMAKE_Fortran_COMPILER_ID MATCHES "GNU")
   #set(warnings "-Wall -Wextra -Wpedantic -Wno-uninitialized")
   set(warnings "-Wall -Wextra -Wpedantic")
   set(opt "-O2 -mtune=native -march=native")
-  set(debug "-Og -g3 -fcheck=all -fbacktrace -fno-omit-frame-pointer")
-  set(profile "-Og -pg -fbacktrace -fprofile-generate --coverage")
+  set(debug "-O0 -g3 -fcheck=all -fbacktrace -fno-omit-frame-pointer")
+  set(profile "-O0 -pg -fbacktrace -fprofile-generate --coverage")
 
 elseif(CMAKE_Fortran_COMPILER_ID MATCHES "Intel")
 

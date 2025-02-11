@@ -574,12 +574,26 @@ contains
              ! into the atmosphere object, but that will be done inside the
              ! forward model subroutine.
 
-             call read_L2CPr_file(&
-                  CS%input%prior_file_id, &
-                  prior_gas_profiles, &
-                  prior_gas_profiles_pressures, &
-                  CS%window(i_win)%gases, &
-                  initial_atm)
+             select type(my_instrument)
+             type is (oco2_instrument)
+
+                call oco2_read_L2CPr_file(&
+                     CS%input%prior_file_id, &
+                     prior_gas_profiles, &
+                     prior_gas_profiles_pressures, &
+                     CS%window(i_win)%gases, &
+                     initial_atm)
+
+             type is (gosat_instrument)
+
+                call gosat_read_L2CPr_file(&
+                     CS%input%prior_file_id, &
+                     prior_gas_profiles, &
+                     prior_gas_profiles_pressures, &
+                     CS%window(i_win)%gases, &
+                     initial_atm)
+
+             end select
 
           end if
 

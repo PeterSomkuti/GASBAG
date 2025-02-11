@@ -10,6 +10,7 @@ module oco2_mod
   use file_utils_mod, only: get_HDF5_dset_dims, check_hdf_error, &
        read_DP_hdf_dataset, read_SP_hdf_dataset, read_INT_hdf_dataset
   use control_mod, only: CS_general_t
+  use scene_mod
 
   ! Third-party modules
   use stringifor
@@ -48,6 +49,8 @@ module oco2_mod
      procedure, nopass :: oco2_read_spike_filter
      procedure, nopass :: oco2_read_stokes_coef
      procedure, nopass :: oco2_read_MET_data
+     procedure, nopass :: oco2_read_L2CPr_file
+
   end type oco2_instrument
 
 
@@ -972,5 +975,131 @@ contains
     end if
 
   end subroutine oco2_read_MET_data
+
+ subroutine oco2_read_L2CPr_file(file_id, prior_gas_profiles, prior_gas_profiles_pressures, gas_strings, atm)
+
+    implicit none
+    integer(hid_t), intent(in) :: file_id
+    double precision, allocatable, intent(inout) :: prior_gas_profiles(:,:,:,:)
+    double precision, allocatable, intent(inout) :: prior_gas_profiles_pressures(:,:,:)
+    type(string), intent(in) :: gas_strings(:)
+    type(atmosphere), intent(inout) :: atm
+
+    ! Function name
+    character(len=*), parameter :: fname = "read_L2CPr_file"
+    character(len=99) :: gas_lower
+    type(string) :: tmp_gas
+    character(len=99) :: tmp_str
+    integer :: num_gases
+    integer :: num_levels
+    logical :: result_exists
+    integer(8), allocatable :: dset_dims(:)
+    double precision, allocatable :: tmp_array(:,:,:)
+    integer :: hdferr
+    integer :: i
+
+    ! If the atmosphere structure was already allocated, deallocate it first
+    if (allocated(atm%p)) deallocate(atm%p)
+    if (allocated(atm%T)) deallocate(atm%T)
+    if (allocated(atm%sh)) deallocate(atm%sh)
+    if (allocated(atm%sh_layers)) deallocate(atm%sh_layers)
+    if (allocated(atm%gas_names)) deallocate(atm%gas_names)
+    if (allocated(atm%gas_index)) deallocate(atm%gas_index)
+    if (allocated(atm%gas_vmr)) deallocate(atm%gas_vmr)
+    if (allocated(atm%altitude_levels)) deallocate(atm%altitude_levels)
+    if (allocated(atm%altitude_layers)) deallocate(atm%altitude_layers)
+    if (allocated(atm%grav)) deallocate(atm%grav)
+    if (allocated(atm%grav_layers)) deallocate(atm%grav_layers)
+    if (allocated(atm%ndry)) deallocate(atm%ndry)
+
+
+    num_gases = size(gas_strings)
+    num_levels = 0
+
+    !do i = 1, size(gas_strings)
+    !   if (gas_strings(i)%lower() == "h2o") then
+    !      cycle
+    !   elseif (gas_strings(i)%lower() == "o2") then
+    !      cycle
+    !   else
+    !      tmp_gas = gas_strings(i)%lower()
+    !      write(tmp_str, '(A,A,A,A,A)') "/", gas_strings(i)%chars(), "Prior/", tmp_gas%chars(), "_prior_profile_cpr"
+    !      call get_HDF5_dset_dims(file_id, trim(tmp_str), dset_dims)
+    !      num_levels = dset_dims(1) ! Store number of levels
+    !      exit
+    !   end if
+    !end do
+
+    tmp_str = "/CO2Prior/co2_prior_profile_cpr"
+    call get_HDF5_dset_dims(file_id, trim(tmp_str), dset_dims)
+    num_levels = dset_dims(1) ! Store number of levels
+
+
+    allocate(atm%T(num_levels))
+    allocate(atm%p(num_levels))
+    allocate(atm%sh(num_levels))
+    allocate(atm%sh_layers(num_levels - 1))
+    allocate(atm%gas_names(num_gases))
+    allocate(atm%gas_vmr(num_levels, num_gases))
+    allocate(atm%gas_index(num_gases))
+    allocate(atm%altitude_levels(num_levels))
+    allocate(atm%altitude_layers(num_levels - 1))
+    allocate(atm%grav(num_levels))
+    allocate(atm%grav_layers(num_levels - 1))
+    allocate(atm%ndry(num_levels))
+
+    ! levels, gas, footprint, frame
+    allocate(prior_gas_profiles(dset_dims(1), num_gases, dset_dims(2), dset_dims(3)))
+    allocate(prior_gas_profiles_pressures(dset_dims(1), dset_dims(2), dset_dims(3)))
+
+    ! Read in the L2CPr pressure levels (can be different from MET data?)
+    call read_DP_hdf_dataset(file_id, "/Meteorology/vector_pressure_levels_met", &
+         prior_gas_profiles_pressures, dset_dims)
+    deallocate(dset_dims)
+
+    do i = 1, size(gas_strings)
+
+       atm%gas_names(i) = gas_strings(i)
+
+       ! "gas_index" matches the column of the gas_vmr array to the gas/spectroscopy
+       ! number in the config file. Here, the matching is easy (compared to the
+       ! atmopshere text file), since we are looping over "gas_strings" which is
+       ! already the order of gas objects.
+       ! atm%gas_index(1) = 2 would mean that the gas corresponding to [gas-1] is
+       ! stored in column 2 of the prior_gas_profiles(:,2,:,:) array, or
+       ! gas_vmr(:,2) etc.
+       ! The way we are reading this in, however,  means that it will always be
+       ! matching exactly to the order of [gas-X] sections in the config..
+       atm%gas_index(i) = i
+
+       if (gas_strings(i)%lower() == "h2o") then
+          call logger%debug(fname, "Skipping water vapor (will be taken from MET).")
+          cycle
+       end if
+
+       if (gas_strings(i)%lower() == "o2") then
+          call logger%debug(fname, "Skipping oxygen (will be set to 0.2095).")
+          prior_gas_profiles(:, i, :, :) = 0.2095
+          cycle
+       end if
+
+
+       call logger%debug(fname, "Loading prior profiles for gas: " // gas_strings(i)%chars())
+
+       tmp_gas = gas_strings(i)%lower()
+       write(tmp_str, '(A,A,A,A,A)') "/", gas_strings(i)%chars(), "Prior/", tmp_gas%chars(), "_prior_profile_cpr"
+       call h5lexists_f(file_id, trim(tmp_str), result_exists, hdferr)
+
+       call read_DP_hdf_dataset(file_id, trim(tmp_str), tmp_array, dset_dims)
+       prior_gas_profiles(:, i, :, :) = tmp_array(:,:,:)
+       deallocate(tmp_array)
+       deallocate(dset_dims)
+
+    end do
+
+    atm%num_levels = num_levels
+    atm%num_gases = num_gases
+
+  end subroutine oco2_read_L2CPr_file
 
 end module oco2_mod

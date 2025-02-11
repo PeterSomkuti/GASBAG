@@ -612,7 +612,7 @@ contains
     !     atm%p &
     !     )
 
-	call logger%info("rearrange_atmosphere_with_scheme", "Creating ACOS pressure levels..")
+    call logger%debug("rearrange_atmosphere_with_scheme", "Creating ACOS pressure levels..")
 
     deallocate(atm%p)
     call calculate_JPL_pressure_grid( &

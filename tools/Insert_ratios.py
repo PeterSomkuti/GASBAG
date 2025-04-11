@@ -25,12 +25,12 @@ def insert_ratios(h5):
     for gas in ['co2', 'h2o']:
 
         # Pick out gas concentration from weak band
-        gas_weak = h5[f'RetrievalResults/physical/weak_co2/{gas}_scale_0.00_1.00_gbg'][:]
-        gas_weak_ucert = h5[f'RetrievalResults/physical/weak_co2/{gas}_scale_0.00_1.00_uncertainty_gbg'][:]
+        gas_weak = h5[f'RetrievalResults/physical/weak_co2/x{gas}_gbg'][:]
+        gas_weak_ucert = h5[f'RetrievalResults/physical/weak_co2/x{gas}_uncertainty_gbg'][:]
 
         # And from strong band
-        gas_strong = h5[f'RetrievalResults/physical/strong_co2/{gas}_scale_0.00_1.00_gbg'][:]
-        gas_strong_ucert = h5[f'RetrievalResults/physical/strong_co2/{gas}_scale_0.00_1.00_uncertainty_gbg'][:]
+        gas_strong = h5[f'RetrievalResults/physical/strong_co2/x{gas}_gbg'][:]
+        gas_strong_ucert = h5[f'RetrievalResults/physical/strong_co2/x{gas}_uncertainty_gbg'][:]
 
         # .. and calculate both ratio and uncertainty on the ratio
         gas_ratio = gas_weak / gas_strong

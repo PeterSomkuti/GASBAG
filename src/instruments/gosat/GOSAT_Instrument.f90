@@ -118,7 +118,6 @@ module gosat_mod
     CS_general%N_frame = int(n_frames)
     CS_general%N_fp = 1
 
-    call get_HDF5_dset_dims(file_id, "/Metadata/SpectralChannel", dim_spec)
     ! For now, we should expect 3 bands..
     CS_general%N_bands = 3
 
@@ -278,11 +277,14 @@ module gosat_mod
     implicit none
     integer(hid_t), intent(in) :: l1b_file_id
     character(len=25), dimension(:), allocatable, intent(out) :: time_strings
-    ! OCO-2 time strings have 24 characters!
+    ! Note: for some reason, the GOSAT B11 L1B have a differently sized time string..
+    ! time strings have 24 characters!
+    character(len=24), dimension(:), allocatable :: tmp_time_strings
     character(len=*), parameter :: fname = "gosat_read_time_strings"
     integer :: hdferr
     integer(hid_t) :: dset_id, filetype
     integer(hid_t), dimension(:), allocatable :: dset_dims
+    integer :: i
 
     call h5dopen_f(l1b_file_id, "/SoundingHeader/sounding_time_string", dset_id, hdferr)
     call check_hdf_error(hdferr, fname, "Error opening: /SoundingHeader/sounding_time_string")
@@ -292,10 +294,18 @@ module gosat_mod
     ! file, so let's just grab it.
     call h5dget_type_f(dset_id, filetype, hdferr)
 
+    allocate(tmp_time_strings(dset_dims(1)))
     allocate(time_strings(dset_dims(1)))
-    call h5dread_f(dset_id, filetype, time_strings, dset_dims, hdferr)
+    call h5dread_f(dset_id, filetype, tmp_time_strings, dset_dims, hdferr)
     !call h5dread_f(dset_id, H5T_NATIVE_CHARACTER, time_strings, dset_dims, hdferr)
-    call check_hdf_error(hdferr, fname, "Error reading in: /FrameHeader/frame_time_string")
+    call check_hdf_error(hdferr, fname, "Error reading in: /SoundingHeader/sounding_time_string")
+
+    do i=1, dset_dims(1)
+       time_strings(i) = trim(tmp_time_strings(i))
+       !write(*,*) i, time_strings(i), tmp_time_strings(i)
+       !read(*,*)
+    end do
+
 
   end subroutine gosat_read_time_strings
 
@@ -357,7 +367,7 @@ module gosat_mod
 
     ! The full ILS is too big, so we cut it off. `cutoff` tells you how many
     ! points we keep.
-    cutoff = 1300
+    cutoff = 1500
 
     ! We have to read in the ILSs for all three bands, and unfortunately,
     ! they are located in different HDF5 fields, and have different dimensions..
@@ -558,7 +568,7 @@ module gosat_mod
 
     integer(hsize_t), allocatable :: dset_dims(:)
     character(len=*), parameter :: fname = "gosat_read_l1b_dispersion"
-    integer, parameter :: Npoly = 3
+    integer, parameter :: Npoly = 5
     double precision :: coeffs(3,2)
     type(string) :: band_str(3)
     integer :: band, num_pixel
@@ -801,13 +811,14 @@ module gosat_mod
     ! Turn a GOSAT time string into a datetype object
 
     implicit none
-    character(len=25), intent(in) :: time_string
+    character(len=*), intent(in) :: time_string
     type(datetime), intent(out) :: date
     logical, intent(inout) :: success
     integer :: iostat
     integer :: year, month, day, hour, minute, second, millisecond
 
     success = .false.
+
     ! Grab the various fields/positions from the string and stick them into
     ! the corresponding date/time variables
     read(time_string(1:4), *, iostat=iostat) year
@@ -856,7 +867,7 @@ module gosat_mod
     character(len=*), parameter :: fname = "gosat_read_one_spectrum"
     character(len=999) :: dset_name
     integer(hid_t) :: dset_id, dspace_id, memspace_id
-    double precision, allocatable :: spectrum_raw(:,:)
+    real, allocatable :: spectrum_raw(:,:)
     integer(hsize_t) :: hs_offset(3), hs_count(3)
     integer(hsize_t) :: dim_mem(2)
     integer :: hdferr
@@ -930,7 +941,7 @@ module gosat_mod
     call h5screate_simple_f(2, dim_mem, memspace_id, hdferr)
     call check_hdf_error(hdferr, fname, "Error creating simple memory space.")
 
-    call h5dread_f(dset_id, H5T_NATIVE_DOUBLE, spectrum_raw, dim_mem, &
+    call h5dread_f(dset_id, H5T_NATIVE_REAL, spectrum_raw, dim_mem, &
          hdferr, memspace_id, dspace_id)
     call check_hdf_error(hdferr, fname, "Error reading spectrum data from " // trim(dset_name))
 
@@ -1216,7 +1227,7 @@ subroutine gosat_read_L2CPr_file(file_id, prior_gas_profiles, prior_gas_profiles
     tmp_str = "/CO2Prior/co2_prior_profile_cpr"
     call get_HDF5_dset_dims(file_id, trim(tmp_str), dset_dims)
     num_levels = dset_dims(1) ! Store number of levels
-    num_scenes = dset_dims(2) ! Store the number of scenes in this file
+    num_scenes = dset_dims(4) ! Store the number of scenes in this file
 
 
     allocate(atm%T(num_levels))
@@ -1240,6 +1251,7 @@ subroutine gosat_read_L2CPr_file(file_id, prior_gas_profiles, prior_gas_profiles
     ! Read in the L2CPr pressure levels (can be different from MET data?)
     call read_DP_hdf_dataset(file_id, "/Meteorology/vector_pressure_levels_met", &
          tmp_array_4d, dset_dims)
+
     prior_gas_profiles_pressures(:,1,:) = tmp_array_4d(:,1,1,:)
     deallocate(dset_dims)
     deallocate(tmp_array_4d)
@@ -1277,9 +1289,9 @@ subroutine gosat_read_L2CPr_file(file_id, prior_gas_profiles, prior_gas_profiles
        write(tmp_str, '(A,A,A,A,A)') "/", gas_strings(i)%chars(), "Prior/", tmp_gas%chars(), "_prior_profile_cpr"
        call h5lexists_f(file_id, trim(tmp_str), result_exists, hdferr)
 
-       call read_DP_hdf_dataset(file_id, trim(tmp_str), tmp_array_2d, dset_dims)
-       prior_gas_profiles(:, i, 1, :) = tmp_array_2d(:,:)
-       deallocate(tmp_array_2d)
+       call read_DP_hdf_dataset(file_id, trim(tmp_str), tmp_array_4d, dset_dims)
+       prior_gas_profiles(:, i, 1, :) = tmp_array_4d(:,1,1,:)
+       deallocate(tmp_array_4d)
        deallocate(dset_dims)
 
     end do

@@ -988,11 +988,12 @@ contains
              ! Calculate the retrieval duration time
              results%processing_time(i_fp, i_fr) = cpu_time_stop - cpu_time_start
 
-             write(tmp_str, '(A, G0.1, A, G0.1, A, F6.2, A, F10.5, A, L1, A, G0.1)') &
+             write(tmp_str, '(A, G0.1, A, G0.1, A, F6.2, A, F10.5, A, L1, A, G0.1, A, F6.2)') &
                   "Frame/FP: ", i_fr, "/", i_fp, " ( ", &
                   dble(100 * dble(retr_count) / dble(total_number_todo)), "%) - ", &
                   results%processing_time(i_fp, i_fr), " sec. - ", &
-                  this_converged, ", #It: ", this_iterations
+                  this_converged, ", #It: ", this_iterations, &
+                  ", Chi2: ", results%chi2(i_fp, i_fr)
 
              call logger%info(fname, trim(tmp_str))
 
@@ -1278,6 +1279,7 @@ contains
     class(generic_aerosol), allocatable :: scene_aerosols(:)
 
     ! Retrieval quantities
+    ! ---------------------
     type(statevector) :: SV
     ! User-defined value to scale the dsigma_sq value that essentially
     ! controls convergence. A higher value will lead to faster convergence.
@@ -1293,7 +1295,6 @@ contains
     double precision, allocatable :: Shat(:,:), Shat_inv(:,:)
     ! Correlation matrix of Shat
     double precision, allocatable :: Shat_corr(:,:)
-
 
     ! Temporary matrices and vectors for computation
     double precision, allocatable :: tmp_m1(:,:), tmp_m2(:,:)
@@ -1347,7 +1348,7 @@ contains
     ! Function name
     character(len=*), parameter :: fname = "physical_FM"
     ! Loop variables
-    integer :: i, j, q
+    integer :: i, j, l, m, q
     ! File unit for debugging
     integer :: funit
 
@@ -3120,6 +3121,7 @@ contains
 
        end select
 
+
        allocate(Se_inv(N_spec, N_spec))
 
        ! Inverse noise covariance, we keep it diagonal, as usual
@@ -3398,13 +3400,13 @@ contains
        ! Calculate Shat from Shat_inverse
        call invert_matrix(Shat_inv, Shat, success_inv_mat)
 
-       ! Calculate the averaging kernel
-       AK(:,:) = matmul(Shat, KtSeK)
-
        if (.not. success_inv_mat) then
           call logger%error(fname, "Failed to invert Shat^-1")
           return
        end if
+
+       ! Calculate the averaging kernel
+       AK(:,:) = matmul(Shat, KtSeK)
 
        ! Check delta sigma square for this iteration
        dsigma_sq = ddot(N_sv, &
@@ -3536,6 +3538,12 @@ contains
 
                 ! Compute the XGAS uncertainty
 
+                ! Use this temp vector to construct dxgas/ds_i, which is needed to calculate the XGAS uncertainty
+                ! as dxgas/dx = ( 0,0,,..,dxgas/ds1, dxgas/ds2, ..) and finally
+                ! dxgas/dx * Shat * dxgas/dx
+
+                tmp_v1(:) = 0 ! This will be dxgas/dx, has length of state vector
+
                 do i=1, SV%num_gas
 
                    if (SV%gas_idx_lookup(i) == j) then
@@ -3546,18 +3554,33 @@ contains
                       ! For the scaling retrieval, dxgas / dscale_factor = xgas_prior
                       ! since xgas_retrieved = xgas_prior * scale_factor
 
-                      results%xgas_uncertainty(i_fp, i_fr, j) = results%xgas_uncertainty(i_fp, i_fr, j) + &
-                           results%xgas_prior(i_fp, i_fr, j) * results%xgas_prior(i_fp, i_fr, j) &
-                           * Shat(SV%idx_gas(i, 1), SV%idx_gas(i, 1))
+                      !results%xgas_uncertainty(i_fp, i_fr, j) = results%xgas_uncertainty(i_fp, i_fr, j) + &
+                      !     results%xgas_prior(i_fp, i_fr, j) * results%xgas_prior(i_fp, i_fr, j) &
+                      !     * Shat(SV%idx_gas(i, 1), SV%idx_gas(i, 1))
 
-                           !sum( &
-                           !(scn%atm%pwgts(s_start(i):s_stop(i)) ** 2) &
-                           !* (SV%sver(SV%idx_gas(i, 1)) ** 2) &
-                           !* (this_vmr_profile(s_start(i):s_stop(i), j) ** 2) &
-                           !)
+                     !sum( &
+                     !(scn%atm%pwgts(s_start(i):s_stop(i)) ** 2) &
+                     !* (SV%sver(SV%idx_gas(i, 1)) ** 2) &
+                     !* (this_vmr_profile(s_start(i):s_stop(i), j) ** 2) &
+                     !)
+
+                      do l = s_start(i), s_stop(i)
+
+                         tmp_v1(SV%idx_gas(i,1)) = tmp_v1(SV%idx_gas(i,1)) + &
+                              prior_vmr_profile(l, j) * scn%atm%pwgts(l)
+
+                      end do ! End level loop
                    end if
 
                 end do
+
+                results%xgas_uncertainty(i_fp, i_fr, j) = &
+                     ddot(N_sv, &
+                     tmp_v1, &
+                     1, &
+                     MATMUL(Shat, tmp_v1), &
+                     1 &
+                     )
 
                 ! Return the uncertainty rather than variance
                 results%xgas_uncertainty(i_fp, i_fr, j) = sqrt(results%xgas_uncertainty(i_fp, i_fr, j))
@@ -3670,15 +3693,17 @@ contains
           results%num_iterations(i_fp, i_fr) = iteration
 
           if (CS%output%save_radiances) then
+
              ! Save the radiances and noises - if required by the user
              final_radiance(l1b_wl_idx_min:l1b_wl_idx_max, i_fp, i_fr) = &
-                  radiance_calc_work(:)
+                  radiance_calc_work(:) ! model radiances
              measured_radiance(l1b_wl_idx_min:l1b_wl_idx_max, i_fp, i_fr) = &
-                  radiance_meas_work(:)
+                  radiance_meas_work(:) ! measured radiances
              noise_radiance(l1b_wl_idx_min:l1b_wl_idx_max, i_fp, i_fr) = &
-                  noise_work(:)
+                  noise_work(:) ! noise-equiv radiances
              wavelength_radiance(l1b_wl_idx_min:l1b_wl_idx_max, i_fp, i_fr) = &
-                  this_dispersion(l1b_wl_idx_min:l1b_wl_idx_max)
+                  this_dispersion(l1b_wl_idx_min:l1b_wl_idx_max) ! wavelengths
+
           end if
 
           ! Write a debug message
@@ -3800,6 +3825,13 @@ contains
           close(funit)
           call logger%debug(fname, "Written file: shat_corr.dat (statevector x statevector)")
 
+          open(file="shat.dat", newunit=funit)
+          do i=1, N_sv
+             write(funit,*) (Shat(i, j), j=1, N_sv)
+          end do
+          close(funit)
+          call logger%debug(fname, "Written file: shat.dat (statevector x statevector)")
+
           open(file='sv_names.dat', newunit=funit)
           do i=1, N_sv
              write(funit, *) results%sv_names(i)%chars()
@@ -3893,7 +3925,8 @@ contains
 
           do i=1, CS_win%num_gases
 
-             write(tmp_str, '(A,A,A,ES15.6)') "X", CS%gas(CS_win%gas_index(i))%name%chars(), ": ", results%xgas(i_fp,i_fr,i)
+             write(tmp_str, '(A,A,A,ES15.6,A,ES15.6)') "X", CS%gas(CS_win%gas_index(i))%name%chars(), ": ", results%xgas(i_fp,i_fr,i), &
+                  " +/-", results%xgas_uncertainty(i_fp,i_fr,i)
              call logger%debug(fname, trim(tmp_str))
 
           end do
@@ -4015,8 +4048,9 @@ contains
 
 
     ! Local variables
-    integer :: i
+    integer :: i,j
     character(len=*), parameter :: fname = "populate_prior_covariance"
+    logical :: success_inv_mat
 
     ! Make the albedo essentially unconstrained. We keep this larger than 1, simply
     ! because we can end up with effective albedos much larger than 1.0 due to
@@ -4108,26 +4142,44 @@ contains
     end do
 
     ! The scale factor covariances are taken from the configuration file / MCS
+    ! Diagonal entries
     do i=1, SV%num_gas
        if (CS_win%gas_retrieve_scale(sv%gas_idx_lookup(i))) then
+
           Sa(SV%idx_gas(i,1), SV%idx_gas(i,1)) = &
                (SV%gas_retrieve_scale_cov(i) * SV%gas_retrieve_scale_cov(i))
+
        end if
     end do
 
-    ! At the moment, Sa will be diagonal, so inverting is trivial
-    do i=1, size(Sa, 1)
-       Sa_inv(i,i) = 1.0d0 / Sa(i,i)
+    ! Off-diagonal entries for gas scalers when multiple subcolumns are retrieved
+    do i=1, SV%num_gas
+       do j=1, SV%num_gas
+          if ( CS_win%gas_retrieve_scale(sv%gas_idx_lookup(i)) .and. &
+               CS_win%gas_retrieve_scale(sv%gas_idx_lookup(j)) ) then
+             if (sv%gas_idx_lookup(i) == sv%gas_idx_lookup(j)) then
+
+                Sa(SV%idx_gas(i,1), SV%idx_gas(j,1)) = &
+                     SV%gas_retrieve_scale_cov(i) * SV%gas_retrieve_scale_cov(j) * (0.75)**(abs(i-j))
+
+             end if
+          end if
+       end do
     end do
+
+    ! At the moment, Sa will be diagonal, so inverting is trivial
+    !do i=1, size(Sa, 1)
+    !   Sa_inv(i,i) = 1.0d0 / Sa(i,i)
+    !end do
 
     !! If at some point we want to have non-diagonal elements in
     !! Sa, just uncomment the lines below and a proper inversion is being done.
 
-    !call invert_matrix(Sa, Sa_inv, success_inv_mat)
-    !if (.not. success_inv_mat) then
-    !   call logger%error(fname, "Failed to invert Sa")
-    !   return
-    !end if
+    call invert_matrix(Sa, Sa_inv, success_inv_mat)
+    if (.not. success_inv_mat) then
+       call logger%error(fname, "Failed to invert Sa")
+       return
+    end if
 
   end subroutine populate_prior_covariance
 

@@ -1,7 +1,7 @@
 # Note to self: use Debian instead of CentOS, which has ancient packages
 # and it builds just nicely with such a minimal set of dependencies!
 
-FROM debian:buster
+FROM debian
 LABEL maintainer Peter Somkuti (psomkuti@colostate.edu)
 
 # Install required tools for building GASBAG

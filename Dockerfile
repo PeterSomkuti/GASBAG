@@ -36,7 +36,7 @@ RUN groupadd -g 10006 oco && \
 USER hcronk
 
 # Install python and associated dependencies
-RUN wget https://repo.anaconda.com/miniconda/Miniconda3-latest-Linux-x86_64.sh -O ~/miniconda.sh
+RUN wget "https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-$(uname)-$(uname -m).sh" -O ~/miniconda.sh
 RUN bash ~/miniconda.sh -b -p $HOME/miniconda
 RUN eval "$($HOME/miniconda/bin/conda shell.bash hook)" && \
     conda install -y -c anaconda jinja2 && \
